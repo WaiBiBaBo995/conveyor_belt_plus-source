@@ -156,6 +156,7 @@ public final class RtsClient {
     }
 
     private static boolean act(View view) {
+        if (BeltPickupTarget.paintRemote(view.origin, view.direction, view.stack, view.storage)) return true;
         var upgrade = BeltPickupTarget.currentUpgrade();
         if (Screen.hasShiftDown() && upgrade != null) {
             NetworkChannel.sendToServer(new pureneko.conveyor_belt_plus.network.RtsActionNetworking.Action(upgrade.owner(),upgrade.port(),

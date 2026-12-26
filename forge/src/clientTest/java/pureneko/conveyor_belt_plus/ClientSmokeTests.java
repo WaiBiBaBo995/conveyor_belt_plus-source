@@ -124,6 +124,12 @@ public final class ClientSmokeTests {
                 screenshot(client, "05-config.png");
                 ((EditBox) client.screen.children().stream().filter(EditBox.class::isInstance)
                         .findFirst().orElseThrow()).setValue("3.25");
+                button(client.screen, "screen.conveyor_belt_plus.tab_items").onPress();
+                button(client.screen, "screen.conveyor_belt_plus.tab_fluids").onPress();
+                var mining = client.screen.children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast)
+                        .filter(field -> field.visible).toList();
+                if (mining.size() != 4) throw new AssertionError("Expected four independent hardness fields");
+                for (int i = 0; i < mining.size(); i++) mining.get(i).setValue(String.valueOf(i + 1.25));
                 String save = net.minecraft.network.chat.Component.translatable("config.conveyor_belt_plus.save").getString();
                 ((Button) client.screen.children().stream().filter(child -> child instanceof Button button
                         && button.getMessage().getString().equals(save)).findFirst().orElseThrow()).onPress();
@@ -131,7 +137,10 @@ public final class ClientSmokeTests {
                 client.setScreen(null);
                 advance();
             } else if (phase == 6 && ticks > 20) {
-                if (ConveyorConfig.SPEEDS[0].get() != 3.25) throw new AssertionError("Config did not save on server thread");
+                if (ConveyorConfig.SPEEDS[0].get() != 3.25 || ConveyorConfig.CHUTE_HARDNESS.get() != 1.25
+                        || ConveyorConfig.BELT_HARDNESS.get() != 2.25 || ConveyorConfig.SPLITTER_HARDNESS.get() != 3.25
+                        || ConveyorConfig.SUPPORT_HARDNESS.get() != 4.25)
+                    throw new AssertionError("Config did not save on server thread");
                 ready = false;
                 client.getSingleplayerServer().execute(() -> {
                     var world = client.getSingleplayerServer().overworld();
@@ -210,12 +219,16 @@ public final class ClientSmokeTests {
                 advance();
             } else if (phase == 15 && ticks > 10) {
                 screenshot(client, "11-fluid-config.png");
-                Files.writeString(client.gameDirectory.toPath().resolve("smoke-success.txt"),
-                        "Java 17 Forge client: conveyor/fluid rendering, fluid icons, item edit visibility, universal tabs, filter packets and both config pages passed.\n");
+                button(client.screen, "screen.conveyor_belt_plus.tab_fluids").onPress();
                 advance();
             } else if (phase == 16 && ticks > 10) {
+                screenshot(client, "12-mining-config.png");
+                Files.writeString(client.gameDirectory.toPath().resolve("smoke-success.txt"),
+                        "Java 17 Forge client: conveyor/fluid rendering, fluid icons, item edit visibility, universal tabs, filter packets and all three config pages passed.\n");
+                advance();
+            } else if (phase == 17 && ticks > 10) {
                 client.stop();
-                phase = 17;
+                phase = 18;
             }
         } catch (Exception error) {
             throw new RuntimeException("Client smoke test failed in phase " + phase, error);

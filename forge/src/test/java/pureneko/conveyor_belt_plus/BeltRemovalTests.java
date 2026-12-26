@@ -23,6 +23,7 @@ import pureneko.conveyor_belt_plus.blocks.*;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import pureneko.conveyor_belt_plus.config.ConveyorConfig;
 import pureneko.conveyor_belt_plus.registry.*;
 import pureneko.conveyor_belt_plus.util.BeltLayout;
 import pureneko.conveyor_belt_plus.util.FluidPackets;
@@ -31,6 +32,13 @@ import static net.minecraft.core.Direction.*;
 @GameTestHolder(ConveyorBeltPlus.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BeltRemovalTests {
+    // Isolate single-tick cutting, veto and refund tests from ordinary mining time.
+    private static boolean fastMine(Player player, BeltLink.Key key, boolean whole) {
+        if (!player.isCreative()) player.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 20, 30));
+        try { return BeltMining.hold(player, key, whole); }
+        finally { player.removeEffect(MobEffects.DIG_SPEED); }
+    }
+
     private static Player lookDown(GameTestHelper t, BlockPos point) {
         var player = BeltBuildTests.player(t);
         player.setPos(point.getCenter().add(0, 1.5, 0));
@@ -86,7 +94,7 @@ public final class BeltRemovalTests {
             var at = a.east(Math.abs(distance));
             var player = lookDown(t, at);
             var key = new BeltLink.Key(Math.abs(distance) > 32 ? anchor : a, EAST);
-            t.assertTrue(BeltMining.hold(player, key, distance < 0), "mine at " + distance);
+            t.assertTrue(fastMine(player, key, distance < 0), "mine at " + distance);
             t.assertTrue(drops(t, at, ItemContent.BELT.get()) == (distance < 0 ? 3 : 1)
                     && drops(t, at, Items.IRON_INGOT) == (distance < 0 || distance == 36 ? 17 : 0)
                     && drops(t, at, Items.DIAMOND) == (distance < 0 || distance == 5 ? 96 : 0), "refund " + distance);
@@ -149,7 +157,7 @@ public final class BeltRemovalTests {
             if (i == 0 || i == 1) {
                 if (i == 1) w.removeBlock(mid, false);
                 var at = a.east(20);
-                t.assertTrue(BeltMining.hold(lookDown(t, at), new BeltLink.Key(a, EAST), false)
+                t.assertTrue(fastMine(lookDown(t, at), new BeltLink.Key(a, EAST), false)
                         && drops(t, at, ItemContent.BELT.get()) == i + 1
                         && (i == 1 ? source.link(EAST) == null : source.link(EAST).target().equals(mid)),
                         "dual-purpose guide or missing boundary " + i);
@@ -184,7 +192,7 @@ public final class BeltRemovalTests {
             player.setPos(point.add(0, 1.5, 0));
             player.setXRot(90);
             var hit = BlockPos.containing(point);
-            t.assertTrue(BeltMining.hold(player, new BeltLink.Key(a, EAST), false) && chute.link(EAST) == null
+            t.assertTrue(fastMine(player, new BeltLink.Key(a, EAST), false) && chute.link(EAST) == null
                     && w.getBlockEntity(guide) != null && drops(t, hit, Items.DIAMOND) == 20
                     && drops(t, hit, ItemContent.BELT.get()) == 1 - i, "short bend / creative " + i);
         }
@@ -206,7 +214,7 @@ public final class BeltRemovalTests {
         source.retainCargo(EAST, .70f, FluidPackets.create(new FluidStack(Fluids.WATER, 947)));
         source.retainCargo(EAST, .95f, new ItemStack(Items.SNOWBALL, 64));
         var hit = a.east(26);
-        t.assertTrue(BeltMining.hold(lookDown(t, hit), new BeltLink.Key(a, EAST), false)
+        t.assertTrue(fastMine(lookDown(t, hit), new BeltLink.Key(a, EAST), false)
                 && drops(t, hit, Items.GOLD_INGOT) == 70 && drops(t, hit, ItemContent.BELT.get()) == 1,
                 "only the second span drops");
         var tail = ConveyorNodeUtil.support(w, a.east(32));
@@ -217,7 +225,7 @@ public final class BeltRemovalTests {
                 && source.pickupAccess(EAST).items().getFirst().stack.getCount() == 28
                 && tail.pickupAccess(EAST).items().size() == 2, "both sides and new ownership");
         hit = a.east(54);
-        t.assertTrue(BeltMining.hold(lookDown(t, hit), new BeltLink.Key(a.east(32), EAST), false),
+        t.assertTrue(fastMine(lookDown(t, hit), new BeltLink.Key(a.east(32), EAST), false),
                 "can mine reloaded fragment " + tail.link(EAST));
         t.assertTrue(drops(t, hit, Items.SNOWBALL) == 64 && drops(t, hit, ItemContent.BELT.get()) == 1,
                 "recut drops " + drops(t, hit, Items.SNOWBALL) + " snowballs and " + drops(t, hit, ItemContent.BELT.get()) + " belts");
@@ -229,6 +237,50 @@ public final class BeltRemovalTests {
     }
 
     @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void independentMiningHardness(GameTestHelper t) {
+        var world = t.getLevel();
+        var at = t.absolutePos(new BlockPos(2, 2, 2));
+        var player = lookDown(t, at);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        var support = BlockContent.CONVEYOR_SUPPORT_BLOCK.get().defaultBlockState();
+        var splitter = BlockContent.SPLITTER.get().defaultBlockState();
+        var chute = BlockContent.CHUTE_BLOCK.get().defaultBlockState();
+        float baseBelt = BeltMining.speed(player, at);
+        float baseSupport = support.getDestroyProgress(player, world, at);
+        float baseSplitter = splitter.getDestroyProgress(player, world, at);
+        float baseChute = chute.getDestroyProgress(player, world, at);
+        t.assertTrue(Math.abs(60 * baseBelt - 1) < .0001 && baseBelt == baseSupport
+                && Math.abs(90 * baseChute - 1) < .0001 && baseChute == baseSplitter,
+                "default bare-hand times for belt, support, chutes and splitter");
+        var settings = List.of(ConveyorConfig.CHUTE_HARDNESS, ConveyorConfig.BELT_HARDNESS,
+                ConveyorConfig.SPLITTER_HARDNESS, ConveyorConfig.SUPPORT_HARDNESS);
+        var saved = settings.stream().map(entry -> entry.get()).toList();
+        try {
+            ConveyorConfig.CHUTE_HARDNESS.set(6.0);
+            ConveyorConfig.BELT_HARDNESS.set(0.5);
+            ConveyorConfig.SPLITTER_HARDNESS.set(1.0);
+            ConveyorConfig.SUPPORT_HARDNESS.set(8.0);
+            int chutes = 0;
+            for (var entry : BlockContent.BLOCKS.getEntries()) {
+                var state = entry.get().defaultBlockState();
+                if (state.getBlock() instanceof ChuteBlock) {
+                    t.assertTrue(state.getDestroyProgress(player, world, at) == baseChute / 2, "chute " + entry.getId());
+                    chutes++;
+                }
+            }
+            t.assertTrue(chutes == 9 && BeltMining.speed(player, at) == baseBelt * 4
+                    && support.getDestroyProgress(player, world, at) == baseSupport / 4
+                    && splitter.getDestroyProgress(player, world, at) == baseSplitter * 3,
+                    "independent server settings affect actual progress");
+            ConveyorConfig.SUPPORT_HARDNESS.set(0.25);
+            t.assertTrue(BeltMining.speed(player, at) == baseBelt * 4, "belt ignores support hardness");
+        } finally {
+            for (int i = 0; i < settings.size(); i++) settings.get(i).set(saved.get(i));
+        }
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID, timeoutTicks = 120)
     public static void heldWorkIsServerTimed(GameTestHelper t) {
         var a = BeltBuildTests.sky(t, new BlockPos(2, 64, 6));
         var b = a.east(9);
@@ -240,7 +292,7 @@ public final class BeltRemovalTests {
         var player = lookDown(t, at);
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         int ticks = (int) Math.ceil(1 / BeltMining.speed(player, at));
-        t.assertTrue(ticks > 4 && ticks < 50, "normal hand break time");
+        t.assertTrue(ticks == 60, "default hand break time is three seconds");
         for (int i = 0; i < 50; i++) t.assertFalse(BeltMining.hold(player, key, false), "one tick cannot be replayed");
         t.runAtTickTime(1, () -> {
             player.setXRot(-90);
@@ -297,10 +349,10 @@ public final class BeltRemovalTests {
         w.removeBlock(at.above(), false);
         Consumer<BlockEvent.BreakEvent> deny = event -> { if (event.getPos().equals(at)) event.setCanceled(true); };
         MinecraftForge.EVENT_BUS.addListener(deny);
-        try { t.assertFalse(BeltMining.hold(player, key, false), "veto"); }
+        try { t.assertFalse(fastMine(player, key, false), "veto"); }
         finally { MinecraftForge.EVENT_BUS.unregister(deny); }
         chute.retainCargo(EAST, .5f, new ItemStack(Items.GOLD_INGOT, 85));
-        t.assertTrue(BeltMining.hold(rival, key, false) && !BeltMining.hold(player, key, false)
+        t.assertTrue(fastMine(rival, key, false) && !fastMine(player, key, false)
                 && drops(t, at, Items.GOLD_INGOT) == 85 && drops(t, at, ItemContent.BELT.get()) == 1, "no double refund");
         t.succeed();
     }

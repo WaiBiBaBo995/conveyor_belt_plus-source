@@ -47,6 +47,7 @@ public final class ConveyorBeltPlusClient {
     private static void tick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.START) return;
         var client = Minecraft.getInstance();
+        BeltPickupTarget.tickUse(client);
         BeltRenderClock.advance(client.level, client.isPaused());
         if (net.minecraftforge.fml.ModList.get().isLoaded("rtsbuilding"))
             pureneko.conveyor_belt_plus.compat.rts.RtsClient.tick();

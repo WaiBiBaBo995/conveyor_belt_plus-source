@@ -11,6 +11,8 @@ public interface ConveyorNode {
     /** Server-side inspection and exact disconnection for a single output. */
     default BeltLink link(Direction port) { return null; }
     default java.util.Map<Direction, BlockPos> inputs() { return java.util.Map.of(); }
+    /** Change only the surface colors, without re-indexing old or removed supports. */
+    void setBeltPaint(Direction port, BeltPaint paint);
     default void installMounts(Direction port, BeltMounts mounts) {}
     default void detach(Direction port, java.util.function.Consumer<ItemStack> refund) {}
     default void disconnectInput(Direction port, BlockPos source) { disconnectIncomingFrom(source); }

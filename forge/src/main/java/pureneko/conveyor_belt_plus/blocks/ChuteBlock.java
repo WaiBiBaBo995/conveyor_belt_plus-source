@@ -3,6 +3,8 @@ package pureneko.conveyor_belt_plus.blocks;
 import net.minecraftforge.fml.ModList;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
+import pureneko.conveyor_belt_plus.config.ConveyorConfig;
+import pureneko.conveyor_belt_plus.registry.BlockContent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -40,6 +42,16 @@ import pureneko.conveyor_belt_plus.util.MathHelpers;
 import java.util.List;
 
 public class ChuteBlock extends DirectionalBlock implements EntityBlock {
+
+    @Override public float getDestroyProgress(BlockState state, Player player, BlockGetter world, BlockPos pos) {
+        if (state.getValue(SUPPORTED)) {
+            var hit = SharedSupport.targetedPart(player, pos);
+            if (hit != null && SharedSupport.hitSupport(world, pos, hit.getLocation()))
+                return BlockContent.CONVEYOR_SUPPORT_BLOCK.get().defaultBlockState().getDestroyProgress(player, world, pos);
+        }
+        return super.getDestroyProgress(state, player, world, pos)
+                * ConveyorConfig.miningScale(state.getDestroySpeed(world, pos), ConveyorConfig.CHUTE_HARDNESS);
+    }
 
     public static final BooleanProperty SUPPORTED = BooleanProperty.create("supported");
     private static final java.util.Map<Direction, VoxelShape> SHAPES = new java.util.EnumMap<>(Direction.class);
@@ -205,7 +217,7 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
     @Override public void playerDestroy(Level world, Player player, BlockPos pos, BlockState state,
                                         BlockEntity entity, ItemStack tool) {
         if (state.getValue(SUPPORTED) && world.getBlockState(pos).is(this)) {
-            var support = pureneko.conveyor_belt_plus.registry.BlockContent.CONVEYOR_SUPPORT_BLOCK.get();
+            var support = BlockContent.CONVEYOR_SUPPORT_BLOCK.get();
             support.playerDestroy(world, player, pos, support.defaultBlockState(), null, tool);
         } else super.playerDestroy(world, player, pos, state, entity, tool);
     }
@@ -216,11 +228,11 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
         tooltip.add(Component.translatable("tooltip.conveyor_belt_plus." + summary + ".summary").withStyle(ChatFormatting.GRAY));
         if (kind == ChuteKind.UNIVERSAL) tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.universal_chute.replace").withStyle(ChatFormatting.YELLOW));
         if (kind.supports(false)) tooltip.add(Component.translatable("block.conveyor_belt_plus.chute.capacity",
-                pureneko.conveyor_belt_plus.config.ConveyorConfig.chuteItems(tier),
-                pureneko.conveyor_belt_plus.config.ConveyorConfig.chuteFilters(tier)).withStyle(ChatFormatting.AQUA));
+                ConveyorConfig.chuteItems(tier),
+                ConveyorConfig.chuteFilters(tier)).withStyle(ChatFormatting.AQUA));
         if (kind.supports(true)) tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.fluid_chute.capacity",
-                pureneko.conveyor_belt_plus.config.ConveyorConfig.fluidAmount(tier),
-                pureneko.conveyor_belt_plus.config.ConveyorConfig.fluidFilters(tier)).withStyle(ChatFormatting.AQUA));
+                ConveyorConfig.fluidAmount(tier),
+                ConveyorConfig.fluidFilters(tier)).withStyle(ChatFormatting.AQUA));
         tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.chute.open").withStyle(ChatFormatting.GRAY));
         if (Screen.hasControlDown()) {
             if (kind.supports(false)) tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.chute.filters").withStyle(ChatFormatting.GRAY));

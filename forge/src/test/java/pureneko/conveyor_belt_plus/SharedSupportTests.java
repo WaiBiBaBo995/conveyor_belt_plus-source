@@ -53,6 +53,10 @@ public final class SharedSupportTests {
                         + " at " + hit.getBlockPos() + ", " + hit.getLocation() + " expected " + pos
                         + " support=" + support + " state=" + state + " eye=" + player.getEyePosition()
                         + " hit block=" + level.getBlockState(hit.getBlockPos()));
+        var separate = support ? pureneko.conveyor_belt_plus.registry.BlockContent.CONVEYOR_SUPPORT_BLOCK.get().defaultBlockState()
+                : state.setValue(ChuteBlock.SUPPORTED, false);
+        t.assertTrue(state.getDestroyProgress(player, level, pos) == separate.getDestroyProgress(player, level, pos),
+                "shared-cell progress follows the part under the cursor");
         var entity = level.getBlockEntity(pos);
         int chutes = drops(t, pos, ItemContent.CHUTE.get()), stands = drops(t, pos, ItemContent.CONVEYOR_SUPPORT.get());
         t.assertTrue(state.getCloneItemStack(hit, level, pos, player)

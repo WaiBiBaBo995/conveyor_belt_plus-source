@@ -99,6 +99,14 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
 
     @Override public Map<Direction, BlockPos> inputs() { return Map.copyOf(incomingSources); }
 
+    @Override public void setBeltPaint(Direction port, BeltPaint paint) {
+        var route = outgoing.get(port);
+        if (route == null || paint.equals(route.mounts.paint())) return;
+        route.mounts = route.mounts.withPaint(paint);
+        route.renderedModel = null;
+        changedRoute();
+    }
+
     @Override public void installMounts(Direction port, BeltMounts receipt) {
         var route = outgoing.get(port);
         if (route == null) return;
@@ -570,6 +578,7 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
             if (route == null || !route.target.equals(target) || route.targetPort != targetPort
                     || !route.supports.equals(supports) || !java.util.Objects.equals(route.mounts.shape(), receipt.shape()))
                 route = new Route(port, target, targetPort, supports, beltTier);
+            if (!route.mounts.paint().equals(receipt.paint())) route.renderedModel = null;
             route.mounts = receipt;
             route.beltTier = beltTier; // Keep client packet interpolation and animation during upgrades.
             long snapshotTick = nbt.getLong("snapshotTick");
@@ -630,6 +639,7 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
 
         public BeltVisualState getVisualState() { return visualState; }
         public Direction getPort() { return port; }
+        public BeltPaint getBeltPaint() { return mounts.paint(); }
         public int getBeltTier() { return beltTier; }
         public ChuteBlockEntity.BeltData getBeltData() { return beltData; }
         public Iterable<ChuteBlockEntity.BeltItem> getMovingItems() { return movingItems; }

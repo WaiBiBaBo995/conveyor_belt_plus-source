@@ -27,9 +27,10 @@ public class SplitterBeltRenderer implements BlockEntityRenderer<ConveyorSplitte
             double presentation = state.presentationTick(clientTime);
             int frame = BeltMaterials.frame(state.renderedDistance(presentation));
             if (route.renderedModel == null)
-                route.renderedModel = ChuteBeltRenderer.createSplineModel(data, entity.getBlockPos());
+                route.renderedModel = ChuteBeltRenderer.createSplineModel(data, entity.getBlockPos(), route.getBeltPaint());
             BeltMeshRenderer.draw(entity.getLevel(), route.renderedModel, matrices, consumers,
-                    route.getBeltTier(), frame, overlay, CommonColors.WHITE, false, data.isVertical());
+                    route.getBeltTier(), frame, overlay, CommonColors.WHITE, false, data.isVertical(),
+                    !route.getBeltPaint().isEmpty());
             ChuteBeltRenderer.renderItems(entity, route.getPort(), route.getMovingItems(), matrices, consumers, overlay,
                     data, 64 * 64, presentation);
         }

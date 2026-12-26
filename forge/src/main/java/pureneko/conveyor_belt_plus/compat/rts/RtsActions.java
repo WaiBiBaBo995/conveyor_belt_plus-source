@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -18,6 +19,8 @@ import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 import pureneko.conveyor_belt_plus.blocks.*;
 import pureneko.conveyor_belt_plus.items.BeltItem;
 import java.util.ArrayList;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /** RTS modifier and material transaction. Only actual server stacks reach item interaction code. */
 public final class RtsActions {
@@ -59,7 +62,8 @@ public final class RtsActions {
         return stack.getItem() instanceof BeltItem || stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ChuteBlock;
     }
     private static boolean matches(ItemStack actual, ItemStack selected) {
-        if (actual.isEmpty()) return false;
+        if (actual.isEmpty() || actual.getItem() != selected.getItem()) return false;
+        if (BeltDye.canPaint(selected)) return ItemStack.isSameItemSameTags(actual, selected);
         actual=actual.copy();selected=selected.copy();
         RtsBeltDrafts.clearSelection(actual);RtsBeltDrafts.clearSelection(selected);
         return ItemStack.isSameItemSameTags(actual,selected);
@@ -84,12 +88,26 @@ public final class RtsActions {
             }
         }
     }
+    private static boolean canUse(ServerPlayer player, BlockPos owner, Vec3 origin, Vec3 direction) {
+        return RtsCompat.validRay(player, origin, direction) && player.isAlive() && !player.isSpectator()
+                && player.getAbilities().mayBuild && player.containerMenu == player.inventoryMenu
+                && player.serverLevel().hasChunkAt(owner) && RtsCompat.canBuild(player, owner, false);
+    }
+
+    public static boolean paint(ServerPlayer player, BeltLink.Key key, boolean whole, Vec3 origin,
+                                Vec3 direction, ItemStack selected, boolean storage) {
+        if (!BeltDye.canPaint(selected) || !canUse(player, key.owner(), origin, direction)
+                || !storage && !matches(player.getMainHandItem(), selected)) return false;
+        var end = origin.add(direction.normalize().scale(128));
+        return withSelected(player, selected, storage, actual ->
+                withHand(player, actual, direction, !whole, () ->
+                        BeltDye.paintAlongRay(player, key, whole, origin, end, true)));
+    }
+
     public static boolean use(ServerPlayer player, BlockPos owner, Direction face, Vec3 origin, Vec3 direction,
             Vec3 hit, ItemStack selected, boolean shift, boolean body, boolean storage) {
         var world=player.serverLevel();
-        if(!supported(selected) || !RtsCompat.validRay(player,origin,direction) || !player.isAlive() || player.isSpectator()
-                || !player.getAbilities().mayBuild || player.containerMenu!=player.inventoryMenu || !world.hasChunkAt(owner)
-                || !RtsCompat.canBuild(player,owner,false))return false;
+        if (!supported(selected) || !canUse(player, owner, origin, direction)) return false;
         if(body && (!shift || !(selected.getItem() instanceof BeltItem)))return false;
         if(!body) {
             if(!Double.isFinite(hit.x) || !Double.isFinite(hit.y) || !Double.isFinite(hit.z)
@@ -102,13 +120,20 @@ public final class RtsActions {
             if(blockRay.getType()!=net.minecraft.world.phys.HitResult.Type.BLOCK || !blockRay.getBlockPos().equals(owner)
                     || blockRay.getLocation().distanceToSqr(hit)>.01 || blockRay.getDirection()!=face)return false;
         }
+        return withSelected(player, selected, storage, actual ->
+                execute(player, actual, owner, face, origin, direction, hit, shift, body));
+    }
+
+    private static boolean withSelected(ServerPlayer player, ItemStack selected, boolean storage,
+                                        Predicate<ItemStack> action) {
         var services=ServiceRegistry.getInstance();
         var session=services.session().getIfPresent(player);
         var held=player.getMainHandItem();
-        if(!storage && matches(held,selected))return execute(player,held,owner,face,origin,direction,hit,shift,body);
+        if(!storage && matches(held,selected))return action.test(held);
         if(player.isCreative()) {
+            if (BeltDye.canPaint(selected)) return action.test(new ItemStack(selected.getItem()));
             var creative=selected.copyWithCount(1);RtsBeltDrafts.clearSelection(creative);
-            return execute(player,creative,owner,face,origin,direction,hit,shift,body);
+            return action.test(creative);
         }
         if(session==null)return false;
         var linked=RtsLinkedStorageResolver.resolveLinkedHandlers(player,session);
@@ -116,11 +141,15 @@ public final class RtsActions {
         if(RtsStoragePageBuilder.shouldIncludePlayerMainInventoryInStorageView(player,session))
             sources.add(new PlayerMainInvWrapper(player.getInventory()));
         for(var source:sources)for(int slot=0;slot<source.getSlots();slot++) {
-            if(!matches(source.getStackInSlot(slot),selected) || !matches(source.extractItem(slot,1,true),selected))continue;
+            if (!matches(source.getStackInSlot(slot), selected)) continue;
+            var simulated = source.extractItem(slot, 1, true);
+            if (!matches(simulated, selected)) continue;
+            // A wash only needs access to water. Don't move the bucket out of a read-only output slot.
+            if (selected.is(Items.WATER_BUCKET)) return action.test(simulated.copyWithCount(1));
             var actual=source.extractItem(slot,1,false);
             if(actual.isEmpty())continue;
             try {
-                return matches(actual,selected) && execute(player,actual,owner,face,origin,direction,hit,shift,body);
+                return matches(actual,selected) && action.test(actual);
             } finally {
                 if(!actual.isEmpty()) {
                     var remainder=source.insertItem(slot,actual,false);
@@ -134,12 +163,7 @@ public final class RtsActions {
     }
     private static boolean execute(ServerPlayer player, ItemStack offered, BlockPos pos, Direction face,
             Vec3 origin, Vec3 direction, Vec3 hit, boolean shift, boolean body) {
-        var held=player.getMainHandItem();boolean wasShift=player.isShiftKeyDown();float yaw=player.getYRot();
-        var context=new HandContext(held);
-        REAL_HAND.set(context);
-        player.setItemInHand(InteractionHand.MAIN_HAND,offered);player.setShiftKeyDown(shift);
-        player.setYRot((float)Math.toDegrees(Math.atan2(-direction.x,direction.z)));
-        try {
+        return withHand(player, offered, direction, shift, () -> {
             if(body)return UpgradeInteractions.beltAlongRay(player,pos,face,origin,origin.add(direction.scale(128)),true);
             if(!player.level().mayInteract(player,pos))return false;
             var blockHit=new BlockHitResult(hit,face,pos,false);
@@ -148,6 +172,18 @@ public final class RtsActions {
             if(event.isCanceled() || event.getUseBlock()==net.minecraftforge.eventbus.api.Event.Result.DENY || event.getUseItem()==net.minecraftforge.eventbus.api.Event.Result.DENY)return false;
             var result=offered.getItem().useOn(new UseOnContext(player,InteractionHand.MAIN_HAND,blockHit));
             return result.consumesAction();
+        });
+    }
+
+    private static boolean withHand(ServerPlayer player, ItemStack offered, Vec3 direction, boolean shift,
+                                    BooleanSupplier action) {
+        var held=player.getMainHandItem();boolean wasShift=player.isShiftKeyDown();float yaw=player.getYRot();
+        var context=new HandContext(held);
+        REAL_HAND.set(context);
+        player.setItemInHand(InteractionHand.MAIN_HAND,offered);player.setShiftKeyDown(shift);
+        player.setYRot((float)Math.toDegrees(Math.atan2(-direction.x,direction.z)));
+        try {
+            return action.getAsBoolean();
         } finally {
             player.setItemInHand(InteractionHand.MAIN_HAND,context.stack);player.setShiftKeyDown(wasShift);player.setYRot(yaw);
             REAL_HAND.remove();

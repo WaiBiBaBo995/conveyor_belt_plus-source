@@ -1,5 +1,7 @@
 package pureneko.conveyor_belt_plus.util;
 
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import pureneko.conveyor_belt_plus.blocks.BeltPickup;
@@ -30,6 +32,14 @@ public final class BeltHitPath {
             all = all == null ? box : all.minmax(box);
         }
         bounds = all;
+    }
+
+    /** Server-side interaction with a belt surface behind neither blocks nor entities. */
+    public Hit visibleHit(Player player, Vec3 eye, Vec3 end) {
+        var ray = raycast(eye, end);
+        if (ray == null || !BeltPickup.unobstructed(player, eye, ray.point())) return null;
+        return ProjectileUtil.getEntityHitResult(player, eye, end, new AABB(eye, end).inflate(1),
+                entity -> !entity.isSpectator() && entity.isPickable(), eye.distanceToSqr(ray.point())) == null ? ray : null;
     }
 
     public Hit raycast(Vec3 eye, Vec3 end) {

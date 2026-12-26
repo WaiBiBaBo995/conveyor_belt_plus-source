@@ -76,6 +76,98 @@ public final class LineClientSmokeTests {
         player.teleportTo(world, 5.5, 120, 1.4, -106.70f, 19.7f);
     }
 
+    private static final BlockPos PAINT_START = new BlockPos(-3, 120, 0);
+    private static final List<net.minecraft.world.item.Item> DYES = List.of(Items.LIME_DYE, Items.YELLOW_DYE, Items.CYAN_DYE);
+    private static int lane;
+
+    private static void setupPaint(ServerPlayer player) {
+        var world = player.serverLevel();
+        world.setDayTime(6000);
+        world.setWeatherParameters(3000, 0, false, false);
+        player.setGameMode(GameType.SURVIVAL);
+        player.getInventory().clearContent();
+        for (int x = -16; x <= 16; x++) for (int z = -19; z <= 6; z++) {
+            var material = Math.abs(x) == 5 || z == -6 || z == 2 ? Blocks.POLISHED_DEEPSLATE
+                    : z % 2 == 0 ? Blocks.SMOOTH_STONE : Blocks.LIGHT_GRAY_CONCRETE;
+            world.setBlockAndUpdate(new BlockPos(x, 119, z), material.defaultBlockState());
+        }
+        var chutes = List.of(BlockContent.CHUTE_BLOCK.get(), BlockContent.ADVANCED_CHUTE.get(), BlockContent.ULTIMATE_CHUTE.get());
+        for (int i = 0; i < chutes.size(); i++) {
+            var start = PAINT_START.north(i * 2);
+            var brace = start.east(3);
+            var end = start.east(6);
+            var state = chutes.get(i).defaultBlockState();
+            world.setBlockAndUpdate(start.west(), Blocks.BARREL.defaultBlockState());
+            world.setBlockAndUpdate(end.east(), Blocks.BARREL.defaultBlockState());
+            world.setBlockAndUpdate(start, state.setValue(ChuteBlock.FACING, EAST));
+            world.setBlockAndUpdate(end, state.setValue(ChuteBlock.FACING, WEST));
+            world.setBlockAndUpdate(brace, pureneko.conveyor_belt_plus.util.BeltLayout.support(EAST));
+            var source = (ChuteBlockEntity) world.getBlockEntity(start);
+            check(source.connectOutgoing(EAST, end, WEST, List.of(), i + 1), "connect dye lane " + i);
+            ConveyorNodeUtil.get(world, end).connectIncoming(WEST, start);
+            source.installMounts(EAST, BeltMounts.capture(world, 2, List.of(brace), List.of()).withCuts(List.of(brace)));
+        }
+        aimPaint(player);
+    }
+
+    private static void aimPaint(ServerPlayer player) {
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(DYES.get(lane)));
+        player.setShiftKeyDown(true);
+        player.teleportTo(player.serverLevel(), 1.85, 120, 2 - 2 * lane, 180, 28.5f);
+    }
+
+    private static void paintTick(Minecraft mc) throws java.io.IOException {
+        if (phase == 60) mc.options.keyShift.setDown(true);
+        if (!ready || ticks < 15 || mc.screen != null) return;
+        if (phase == 62) {
+            if (ticks < 30) return;
+            shot(mc, "14-dyed-belts");
+            Files.writeString(mc.gameDirectory.toPath().resolve("line-smoke-success.txt"),
+                    "Shift-use, consumption, support boundaries and all three dyed client meshes passed");
+            advance();
+            mc.stop();
+            return;
+        }
+        var start = PAINT_START.north(lane * 2);
+        if (!(mc.level.getBlockEntity(start) instanceof ChuteBlockEntity chute) || chute.renderedModel == null) return;
+        if (phase == 60) {
+            if (!mc.player.isShiftKeyDown() || !mc.player.getMainHandItem().is(DYES.get(lane))
+                    || !new BeltLink.Key(start, EAST).equals(BeltPickupTarget.surface())) return;
+            check(chute.getBeltPaint().isEmpty(), "initial client belt should be clear");
+            var use = new InteractionKeyMappingTriggered(1, mc.options.keyUse, InteractionHand.MAIN_HAND);
+            MinecraftForge.EVENT_BUS.post(use);
+            check(use.isCanceled() && use.shouldSwingHand(), "Shift-use must send the dye request");
+            advance();
+            return;
+        }
+        if (!mc.player.getMainHandItem().isEmpty() || chute.getBeltPaint().isEmpty()) return;
+        int dye = BeltDye.rgb((net.minecraft.world.item.DyeItem) DYES.get(lane));
+        check(chute.getBeltPaint().colorAt(.25) == BeltPaint.CLEAR && chute.getBeltPaint().colorAt(.75) == dye,
+                "only the hit side of the middle support should change");
+        boolean tinted = false;
+        for (var face : chute.renderedModel) {
+            if (face.dye() == BeltPaint.CLEAR) continue;
+            check(face.dye() == dye && face.a().u() == 1f / 6 && face.b().u() == 5f / 6,
+                    "the central two thirds should sample the tinted atlas");
+            tinted = true;
+        }
+        check(tinted, "renderer rebuilt the tinted mesh");
+        if (++lane < DYES.size()) {
+            phase = 60;
+            ticks = 0;
+            server(mc, LineClientSmokeTests::aimPaint);
+        } else {
+            mc.options.keyShift.setDown(false);
+            mc.options.hideGui = true;
+            server(mc, p -> {
+                p.setShiftKeyDown(false);
+                p.serverLevel().setBlockAndUpdate(new BlockPos(0, 122, 3), Blocks.SMOOTH_STONE.defaultBlockState());
+                p.teleportTo(p.serverLevel(), .5, 123, 3.5, 180, 42);
+            });
+            advance();
+        }
+    }
+
     private static void loadCargo(ServerPlayer player) {
         var world = player.serverLevel();
         var source = (ChuteBlockEntity) world.getBlockEntity(SOURCE);
@@ -121,7 +213,25 @@ public final class LineClientSmokeTests {
         Files.createDirectories(folder);
         try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
             image.writeToFile(folder.resolve(name + ".png"));
+            if (name.equals("14-dyed-belts")) checkDyePixels(image);
         }
+    }
+
+    // Check the framebuffer too. A missing atlas can otherwise pass all mesh checks.
+    private static void checkDyePixels(com.mojang.blaze3d.platform.NativeImage image) {
+        int lime = 0, yellow = 0, cyan = 0;
+        for (int x = image.getWidth() / 2; x < image.getWidth() * 3 / 4; x++) {
+            for (int y = image.getHeight() / 5; y < image.getHeight() * 4 / 5; y++) {
+                int abgr = image.getPixelRGBA(x, y);
+                int r = abgr & 255, g = abgr >> 8 & 255, b = abgr >> 16 & 255;
+                if (g < 45) continue;
+                if (g > r * 1.25 && g > b * 2) lime++;
+                if (r >= g && r < g * 1.3 && g > b * 2) yellow++;
+                if (g > r * 2 && Math.abs(g - b) < g * .25) cyan++;
+            }
+        }
+        check(lime > 50 && yellow > 50 && cyan > 50,
+                "dyed tread pixels: lime=" + lime + ", yellow=" + yellow + ", cyan=" + cyan);
     }
 
     private static void click(SplitterScreen screen, int x, int y) {
@@ -227,6 +337,12 @@ public final class LineClientSmokeTests {
                 mc.createWorldOpenFlows().loadLevel(new TitleScreen(), "LineSmoke");
                 advance();
             } else if (phase == 1 && mc.player != null && mc.level != null && mc.screen == null) {
+                if (Boolean.getBoolean("conveyor.paintFixture")) {
+                    server(mc, LineClientSmokeTests::setupPaint);
+                    phase = 60;
+                    ticks = 0;
+                    return;
+                }
                 if (Boolean.getBoolean("conveyor.legacyFixture")) {
                     server(mc, p -> p.teleportTo(p.serverLevel(), 4.5, 120, 3.5, 180, 22));
                     phase = 30;
@@ -235,6 +351,8 @@ public final class LineClientSmokeTests {
                 }
                 server(mc, LineClientSmokeTests::setup);
                 advance();
+            } else if (phase >= 60 && phase <= 62) {
+                paintTick(mc);
             } else if (phase == 2 && ready && ticks > 70 && mc.screen == null
                     && mc.level.getBlockEntity(SPLIT) instanceof ConveyorSplitterBlockEntity
                     && mc.level.hasChunkAt(SOURCE) && ComponentContent.BELT_START.contains(mc.player.getMainHandItem())) {
@@ -338,7 +456,7 @@ public final class LineClientSmokeTests {
                 check(BeltPickupTarget.surface() != null, "aim at belt");
                 attack(mc);
                 advance();
-            } else if (phase == 9 && ticks == 6) {
+            } else if (phase == 9 && ticks == 20) {
                 check(pureneko.conveyor_belt_plus.client.BeltMiningClient.renderedStage() >= 1, "visible cracks");
                 shot(mc, "03-cracks");
                 mc.options.keyAttack.setDown(false);
@@ -352,7 +470,8 @@ public final class LineClientSmokeTests {
             } else if (phase == 11 && ticks > 5) {
                 check(((ChuteBlockEntity) mc.level.getBlockEntity(SOURCE)).link(EAST).target().equals(SPLIT), "reset progress");
                 advance();
-            } else if (phase == 12 && ticks > 8) {
+            } else if (phase == 12 && mc.level.getBlockEntity(SOURCE) instanceof ChuteBlockEntity source
+                    && source.link(EAST) != null && source.link(EAST).target().equals(SOURCE.east(16))) {
                 mc.options.keyAttack.setDown(false);
                 advance();
             } else if (phase == 13 && ticks > 8) {
@@ -411,7 +530,7 @@ public final class LineClientSmokeTests {
                 check(BeltPickupTarget.surface() != null, "aim at " + SCENES[example]);
                 attack(mc);
                 advance();
-            } else if (phase == 41 && ticks == 7) {
+            } else if (phase == 41 && ticks == 20) {
                 if (example < 3) {
                     check(pureneko.conveyor_belt_plus.client.BeltMiningClient.renderedStage() >= 1, "cracks on " + SCENES[example]);
                     shot(mc, SCENES[example] + "-cracks");

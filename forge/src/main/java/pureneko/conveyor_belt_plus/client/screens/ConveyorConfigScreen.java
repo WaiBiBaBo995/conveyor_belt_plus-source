@@ -4,10 +4,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.common.ForgeConfigSpec;
-import net.minecraftforge.common.ForgeConfigSpec.ConfigValue;
 import pureneko.conveyor_belt_plus.config.ConveyorConfig;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,7 +16,14 @@ public final class ConveyorConfigScreen extends Screen {
     private final List<EditBox> fields = new ArrayList<>();
     private final List<ForgeConfigSpec.ConfigValue<?>> values = new ArrayList<>();
     private boolean extractionSides;
-    private boolean fluidPage;
+    private enum Page {
+        ITEMS("tab_items"), FLUIDS("tab_fluids"), MINING("tab_mining");
+        final String label;
+        Page(String label) { this.label = label; }
+    }
+    private Page page = Page.ITEMS;
+    private int firstMiningField;
+    private Button toggle;
     private Component error = Component.empty();
 
     public ConveyorConfigScreen(Screen parent) {
@@ -43,22 +48,29 @@ public final class ConveyorConfigScreen extends Screen {
         values.add(ConveyorConfig.MINIMUM_BELT_ANGLE);
         values.add(ConveyorConfig.MINIMUM_BELT_TURN_RADIUS);
         values.add(ConveyorConfig.MAX_SPAN);
+        firstMiningField = values.size();
+        values.add(ConveyorConfig.CHUTE_HARDNESS);
+        values.add(ConveyorConfig.BELT_HARDNESS);
+        values.add(ConveyorConfig.SPLITTER_HARDNESS);
+        values.add(ConveyorConfig.SUPPORT_HARDNESS);
         int left = width / 2 - 155;
         addRenderableWidget(Button.builder(pageText(), button -> {
-            fluidPage = !fluidPage;
+            page = Page.values()[(page.ordinal() + 1) % Page.values().length];
             button.setMessage(pageText());
             updatePage();
         }).bounds(left, 43, 112, 18).build());
         for (int i = 0; i < values.size(); i++) {
             var value = values.get(i);
-            int x = i < 9 ? left + 124 + (i / 3) * 62
+            boolean mining = i >= firstMiningField;
+            int x = mining ? left + 252 : i < 9 ? left + 124 + (i / 3) * 62
                     : i == 9 ? left + 252
                     : i < 16 ? left + 124 + ((i - 10) / 2) * 62
                     : left + (i != 17 ? 124 : 252);
-            int y = i < 9 ? 65 + (i % 3) * 24 : i == 9 || i == 18 ? 143 : i < 16 ? 65 + ((i - 10) % 2) * 24 : 167;
+            int y = mining ? 70 + (i - firstMiningField) * 24
+                    : i < 9 ? 65 + (i % 3) * 24 : i == 9 || i == 18 ? 143 : i < 16 ? 65 + ((i - 10) % 2) * 24 : 167;
             var field = new EditBox(font, x, y, 56, 18,
                     Component.translatable("config.conveyor_belt_plus." + String.join(".", value.getPath())));
-            String range = i == 18 ? "0–1048576" : i == 16 ? "0–90" : i == 17 ? "0–64" : i >= 10 ? ((i - 10) % 2 == 0 ? "1–1048576" : "1–54")
+            String range = mining ? "0.1–64" : i == 18 ? "0–1048576" : i == 16 ? "0–90" : i == 17 ? "0–64" : i >= 10 ? ((i - 10) % 2 == 0 ? "1–1048576" : "1–54")
                     : i == 9 ? "1–1048576" : i % 3 == 0 ? "0.1–64" : i % 3 == 2 ? "1–54" : "1–4096";
             field.setTooltip(net.minecraft.client.gui.components.Tooltip.create(field.getMessage().copy().append(": " + range)));
             field.setMaxLength(20);
@@ -66,13 +78,13 @@ public final class ConveyorConfigScreen extends Screen {
             field.setEditable(editable);
             fields.add(addRenderableWidget(field));
         }
-        updatePage();
         extractionSides = ConveyorConfig.extractionSidesEnabled();
-        var toggle = addRenderableWidget(Button.builder(sideText(), button -> {
+        toggle = addRenderableWidget(Button.builder(sideText(), button -> {
             extractionSides = !extractionSides;
             button.setMessage(sideText());
         }).bounds(left, 190, 310, 19).build());
         toggle.active = editable;
+        updatePage();
         var save = addRenderableWidget(Button.builder(Component.translatable("config.conveyor_belt_plus.save"), button -> save())
                 .bounds(width / 2 - 155, height - 25, 150, 20).build());
         save.active = editable;
@@ -84,10 +96,15 @@ public final class ConveyorConfigScreen extends Screen {
         return Component.translatable("config.conveyor_belt_plus.chute.extraction_sides_enabled")
                 .append(": ").append(Component.translatable(extractionSides ? "options.on" : "options.off"));
     }
-    private Component pageText() { return Component.translatable("screen.conveyor_belt_plus." + (fluidPage ? "tab_fluids" : "tab_items")); }
+    private Component pageText() { return Component.translatable("screen.conveyor_belt_plus." + page.label); }
     private void updatePage() {
+        toggle.visible = page != Page.MINING;
         for (int i = 0; i < fields.size(); i++) {
-            fields.get(i).visible = i == 9 || i >= 16 || (i >= 10 && i < 16) == fluidPage;
+            fields.get(i).visible = switch (page) {
+                case ITEMS -> i <= 9 || i >= 16 && i < firstMiningField;
+                case FLUIDS -> i >= 9 && i < firstMiningField;
+                case MINING -> i >= firstMiningField;
+            };
             if (!fields.get(i).visible) fields.get(i).setFocused(false);
         }
     }
@@ -100,7 +117,7 @@ public final class ConveyorConfigScreen extends Screen {
                 String text = fields.get(i).getValue().trim();
                 if (values.get(i) instanceof ForgeConfigSpec.DoubleValue) {
                     double value = Double.parseDouble(text);
-                    if (!Double.isFinite(value) || value < (i < 9 ? 0.1 : 0) || value > (i == 16 ? 90 : 64))
+                    if (!Double.isFinite(value) || value < (i < 9 || i >= firstMiningField ? 0.1 : 0) || value > (i == 16 ? 90 : 64))
                         throw new IllegalArgumentException();
                     parsed[i] = value;
                 } else {
@@ -133,10 +150,20 @@ public final class ConveyorConfigScreen extends Screen {
         boolean invalid = !error.getString().isEmpty();
         context.drawCenteredString(font, invalid ? error : Component.translatable("config.conveyor_belt_plus.local_only"),
                 width / 2, 26, invalid ? 0xFF7777 : 0xAAAAAA);
+        if (page == Page.MINING) {
+            for (int i = firstMiningField; i < fields.size(); i++) {
+                var field = fields.get(i);
+                context.drawString(font, field.getMessage(), width / 2 - 155, field.getY() + 5, 0xFFFFFF);
+            }
+            context.drawCenteredString(font, Component.translatable("config.conveyor_belt_plus.mining.hint"),
+                    width / 2, 175, 0xAAAAAA);
+            super.render(context, mouseX, mouseY, delta);
+            return;
+        }
         String[] tiers = {"standard", "advanced", "ultimate"};
         for (int i = 0; i < tiers.length; i++) context.drawCenteredString(font,
                 Component.translatable("config.conveyor_belt_plus.tier." + tiers[i]), width / 2 - 3 + i * 62, 49, 0xFFFFFF);
-        String[] labels = fluidPage ? new String[]{"fluid_amount", "fluid_filters", "", "max_span"}
+        String[] labels = page == Page.FLUIDS ? new String[]{"fluid_amount", "fluid_filters", "", "max_span"}
                 : new String[]{"speed", "items", "filters", "max_span"};
         for (int i = 0; i < labels.length; i++) context.drawString(font,
                 labels[i].isEmpty() ? Component.empty() : Component.translatable("config.conveyor_belt_plus.field." + labels[i]), width / 2 - 155,

@@ -15,17 +15,21 @@ import net.minecraft.world.level.Level;
  * an existing curve after reloading the world or reprice a route on upgrade.
  */
 public record BeltMounts(int units, List<BlockPos> braces, List<Direction> guideDirections,
-                         List<BlockPos> cuts, BeltShape shape) {
+                         List<BlockPos> cuts, BeltShape shape, BeltPaint paint) {
     public BeltMounts(int units, List<BlockPos> braces, List<Direction> guideDirections) {
-        this(units, braces, guideDirections, List.of(), null);
+        this(units, braces, guideDirections, List.of(), null, BeltPaint.EMPTY);
     }
 
     public BeltMounts withCuts(List<BlockPos> positions) {
-        return new BeltMounts(units, braces, guideDirections, positions, shape);
+        return new BeltMounts(units, braces, guideDirections, positions, shape, paint);
     }
 
     public BeltMounts withShape(ChuteBlockEntity.BeltData data) {
-        return new BeltMounts(units, braces, guideDirections, cuts, BeltShape.of(data));
+        return new BeltMounts(units, braces, guideDirections, cuts, BeltShape.of(data), paint);
+    }
+
+    public BeltMounts withPaint(BeltPaint colors) {
+        return new BeltMounts(units, braces, guideDirections, cuts, shape, colors);
     }
 
     public static final BeltMounts LEGACY = new BeltMounts(1, List.of(), List.of());
@@ -58,6 +62,7 @@ public record BeltMounts(int units, List<BlockPos> braces, List<Direction> guide
     public void write(CompoundTag nbt) {
         nbt.putInt("beltUnits", units);
         if (shape != null) shape.write(nbt);
+        paint.write(nbt);
         if (!cuts.isEmpty()) nbt.putLongArray("beltCuts", cuts.stream().mapToLong(BlockPos::asLong).toArray());
         if (!braces.isEmpty()) nbt.putLongArray("beltBraces", braces.stream().mapToLong(BlockPos::asLong).toArray());
         if (!guideDirections.isEmpty())
@@ -69,6 +74,6 @@ public record BeltMounts(int units, List<BlockPos> braces, List<Direction> guide
         return new BeltMounts(Math.max(1, nbt.getInt("beltUnits")),
                 Arrays.stream(nbt.getLongArray("beltBraces")).mapToObj(BlockPos::of).toList(),
                 Arrays.stream(nbt.getIntArray("guideDirections")).mapToObj(Direction::from3DDataValue).toList(),
-                Arrays.stream(nbt.getLongArray("beltCuts")).mapToObj(BlockPos::of).toList(), BeltShape.read(nbt));
+                Arrays.stream(nbt.getLongArray("beltCuts")).mapToObj(BlockPos::of).toList(), BeltShape.read(nbt), BeltPaint.read(nbt));
     }
 }

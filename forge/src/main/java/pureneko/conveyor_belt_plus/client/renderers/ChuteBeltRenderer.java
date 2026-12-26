@@ -15,6 +15,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.Vec3;
+import pureneko.conveyor_belt_plus.blocks.BeltPaint;
+import pureneko.conveyor_belt_plus.util.BeltGeometry;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity.BeltData;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity.BeltItem;
@@ -36,6 +38,7 @@ public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> 
     private static final SplitterBeltRenderer SHARED = new SplitterBeltRenderer();
     private static final Vec3 UNIT_X = new Vec3(1, 0, 0);
     private static final Vec3 UP = new Vec3(0, 1, 0);
+    private static final float LINE_WIDTH = .33f;
     private static final net.minecraft.world.level.block.state.BlockState TRAY = net.minecraft.world.level.block.Blocks.SMOOTH_STONE_SLAB.defaultBlockState();
     private static final java.util.Map<BakedModel, Boolean> FLAT_MODELS = new java.util.IdentityHashMap<>();
 
@@ -95,9 +98,10 @@ public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> 
         double presentationTick = state.presentationTick(BeltRenderClock.renderTime(entity.getLevel(), tickDelta));
         int frame = BeltMaterials.frame(state.renderedDistance(presentationTick));
         if (entity.renderedModel == null)
-            entity.renderedModel = createSplineModel(beltData, entity.getBlockPos());
+            entity.renderedModel = createSplineModel(beltData, entity.getBlockPos(), entity.getBeltPaint());
         BeltMeshRenderer.draw(entity.getLevel(), entity.renderedModel, matrices, vertexConsumers,
-                entity.getBeltTier(), frame, overlay, CommonColors.WHITE, false, beltData.isVertical());
+                entity.getBeltTier(), frame, overlay, CommonColors.WHITE, false, beltData.isVertical(),
+                !entity.getBeltPaint().isEmpty());
 
         // render items
         renderItems(entity, entity.getOwnFacing(), entity.getMovingItems(), matrices, vertexConsumers, overlay, beltData, itemRenderDistSq, presentationTick);
@@ -107,14 +111,16 @@ public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> 
     }
 
     public static BeltQuad[] createSplineModel(ChuteBlockEntity.BeltData beltData, BlockPos origin) {
+        return createSplineModel(beltData, origin, BeltPaint.EMPTY);
+    }
 
-        var result = new ArrayList<BeltQuad>();
-
+    static BeltQuad[] createSplineModel(BeltData beltData, BlockPos origin, BeltPaint paint) {
         if (beltData == null) return null;
 
         var segmentSize = 0.75f;
         var segmentCount = (int) Math.ceil(beltData.totalLength() / segmentSize);
-        var lineWidth = 0.33f;
+        var lineWidth = LINE_WIDTH;
+        var mesh = new Mesh(beltData, origin, paint, segmentCount);
 
         var conveyorStartDir = beltData.allPoints().get(0).getB();
         var conveyorEndDir = beltData.allPoints().get(beltData.allPoints().size() - 1).getB();
@@ -173,83 +179,98 @@ public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> 
                 nextRight = localPointNext.add(cross.scale(lineWidth)).add(0.5f, 0.5f, 0.5f);
                 nextLeft = localPointNext.add(cross.scale(-lineWidth)).add(0.5f, 0.5f, 0.5f);
 
-                addSegmentVertices(midRight, lastRight, midLeft, lastLeft, worldPos, result, 0, 0.5f);
-                addSegmentVertices(nextRight, midRight, nextLeft, midLeft, worldPos, result, 0.5f, 1f);
+                mesh.segment(i, lastRight, lastLeft, midRight, midLeft, worldPos, 0, .5f);
+                mesh.segment(i, midRight, midLeft, nextRight, nextLeft, worldPos, .5f, 1);
             } else {
-                addSegmentVertices(nextRight, lastRight, nextLeft, lastLeft, worldPos, result, 0, 1);
+                mesh.segment(i, lastRight, lastLeft, nextRight, nextLeft, worldPos, 0, 1);
             }
             lastRight = nextRight;
             lastLeft = nextLeft;
-
-            // draw a quad from lastLeft -> nextLeft -> nextRight -> lastRight
         }
 
-        return result.toArray(BeltQuad[]::new);
+        return mesh.faces.toArray(BeltQuad[]::new);
     }
 
-    private static void addSegmentVertices(Vec3 nextRight, Vec3 lastRight, Vec3 nextLeft, Vec3 lastLeft, BlockPos worldPos, ArrayList<BeltQuad> result, float vStart, float vEnd) {
+    /**
+     * Walk the sorted paint boundaries once as the cached mesh is built. A support
+     * may lie inside an animation tile or either half of a curved tile.
+     */
+    private static final class Mesh {
+        final ArrayList<BeltQuad> faces = new ArrayList<>();
+        final BeltData data;
+        final BlockPos origin;
+        final BeltPaint paint;
+        final double[] cuts;
+        final int tiles;
+        int nextCut;
 
-        var skirtHeight = 0.15f;
-        var tangent = nextRight.subtract(lastRight);
-        var normal = tangent.cross(lastLeft.subtract(lastRight)).normalize();
-        if (Math.abs(tangent.normalize().y) > .999) normal = new Vec3(0, 0, 1);
-        var skirt = normal.scale(-skirtHeight);
+        Mesh(BeltData data, BlockPos origin, BeltPaint paint, int tiles) {
+            this.data = data;
+            this.origin = origin;
+            this.paint = paint;
+            this.cuts = paint.boundaries();
+            this.tiles = tiles;
+        }
 
-        // top quad
-        var uMin = 0f;
-        var uMax = 1f;
-        var vMin = vStart;
-        var vMax = vEnd;
+        void segment(int tile, Vec3 r0, Vec3 l0, Vec3 r1, Vec3 l1, BlockPos pos, float v0, float v1) {
+            var tangent = r1.subtract(r0);
+            var normal = tangent.cross(l0.subtract(r0)).normalize();
+            if (Math.abs(tangent.normalize().y) > .999) normal = new Vec3(0, 0, 1);
+            var skirt = normal.scale(-.15f);
 
-        var botRight = BeltVertex.create(lastRight, uMin, vMin);
-        var topRight = BeltVertex.create(nextRight, uMin, vMax);
-        var topLeft = BeltVertex.create(nextLeft, uMax, vMax);
-        var botLeft = BeltVertex.create(lastLeft, uMax, vMin);
+            double from = (tile + (double) v0) / tiles;
+            double to = (tile + (double) v1) / tiles;
+            while (nextCut < cuts.length && cuts[nextCut] <= from + 1e-9) nextCut++;
+            while (nextCut < cuts.length && cuts[nextCut] < to - 1e-9) {
+                double cut = cuts[nextCut++];
+                var point = SplineUtil.getPositionOnSpline(data, cut).subtract(Vec3.atLowerCornerOf(origin));
+                var centre = BeltGeometry.surfacePoint(data, point);
+                var width = r0.subtract(l0).lerp(r1.subtract(l1), (cut - from) / (to - from))
+                        .normalize().scale(LINE_WIDTH);
+                var right = centre.add(width);
+                var left = centre.subtract(width);
+                float v = (float) (cut * tiles - tile);
+                section(r0, l0, right, left, skirt, pos, v0, v, paint.colorAt((from + cut) * .5));
+                from = cut;
+                v0 = v;
+                r0 = right;
+                l0 = left;
+            }
+            int dye = paint.isEmpty() ? BeltPaint.CLEAR : paint.colorAt((from + to) * .5);
+            section(r0, l0, r1, l1, skirt, pos, v0, v1, dye);
+        }
 
-        var quad = new BeltQuad(topRight, topLeft, botLeft, botRight, worldPos);
-        result.add(quad);
+        private void section(Vec3 r0, Vec3 l0, Vec3 r1, Vec3 l1, Vec3 skirt, BlockPos pos,
+                             float v0, float v1, int dye) {
+            if (dye == BeltPaint.CLEAR) {
+                band(r0, l0, r1, l1, skirt, pos, 0, 1, v0, v1, dye);
+            } else {
+                // BeltMaterials.u maps [0, 1] to texel centres [.5, 15.5].
+                // Tint columns 3..12. The outer three columns on each side retain their tier color.
+                float a = (3 - .5f) / 15, b = (13 - .5f) / 15;
+                var ra = r0.lerp(l0, a);
+                var la = r0.lerp(l0, b);
+                var rb = r1.lerp(l1, a);
+                var lb = r1.lerp(l1, b);
+                band(r0, ra, r1, rb, skirt, pos, 0, a, v0, v1, BeltPaint.CLEAR);
+                band(ra, la, rb, lb, skirt, pos, a, b, v0, v1, dye);
+                band(la, l0, lb, l1, skirt, pos, b, 1, v0, v1, BeltPaint.CLEAR);
+            }
 
-        // right skirt
-        uMin = 0f;
-        uMax = 2 / 16f;
-        vMin = vStart;
-        vMax = vEnd;
+            float u = 2 / 16f;
+            faces.add(new BeltQuad(BeltVertex.create(r1.add(skirt), u, v1), BeltVertex.create(r1, 0, v1),
+                    BeltVertex.create(r0, 0, v0), BeltVertex.create(r0.add(skirt), u, v0), pos));
+            faces.add(new BeltQuad(BeltVertex.create(l0.add(skirt), u, v0), BeltVertex.create(l0, 0, v0),
+                    BeltVertex.create(l1, 0, v1), BeltVertex.create(l1.add(skirt), u, v1), pos));
+        }
 
-        topRight = BeltVertex.create(nextRight.add(skirt), uMax, vMax);
-        topLeft = BeltVertex.create(nextRight, uMin, vMax);
-        botLeft = BeltVertex.create(lastRight, uMin, vMin);
-        botRight = BeltVertex.create(lastRight.add(skirt), uMax, vMin);
-
-        quad = new BeltQuad(topRight, topLeft, botLeft, botRight, worldPos);
-        result.add(quad);
-
-        // left skirt
-        uMin = 0f;
-        uMax = 2 / 16f;
-        vMin = vStart;
-        vMax = vEnd;
-
-        topRight = BeltVertex.create(nextLeft.add(skirt), uMax, vMax);
-        topLeft = BeltVertex.create(nextLeft, uMin, vMax);
-        botLeft = BeltVertex.create(lastLeft, uMin, vMin);
-        botRight = BeltVertex.create(lastLeft.add(skirt), uMax, vMin);
-
-        quad = new BeltQuad(botRight, botLeft, topLeft, topRight, worldPos);
-        result.add(quad);
-
-        // bot quad
-        uMin = 0f;
-        uMax = 1f;
-        vMin = vStart;
-        vMax = vEnd;
-
-        botRight = BeltVertex.create(lastRight.add(skirt), uMin, vMin);
-        topRight = BeltVertex.create(nextRight.add(skirt), uMin, vMax);
-        topLeft = BeltVertex.create(nextLeft.add(skirt), uMax, vMax);
-        botLeft = BeltVertex.create(lastLeft.add(skirt), uMax, vMin);
-
-        quad = new BeltQuad(botRight, botLeft, topLeft, topRight, worldPos);
-        result.add(quad);
+        private void band(Vec3 r0, Vec3 l0, Vec3 r1, Vec3 l1, Vec3 skirt, BlockPos pos,
+                          float u0, float u1, float v0, float v1, int dye) {
+            faces.add(new BeltQuad(BeltVertex.create(r1, u0, v1), BeltVertex.create(l1, u1, v1),
+                    BeltVertex.create(l0, u1, v0), BeltVertex.create(r0, u0, v0), pos, dye));
+            faces.add(new BeltQuad(BeltVertex.create(r0.add(skirt), u0, v0), BeltVertex.create(l0.add(skirt), u1, v0),
+                    BeltVertex.create(l1.add(skirt), u1, v1), BeltVertex.create(r1.add(skirt), u0, v1), pos, dye));
+        }
     }
 
     public static void renderItems(BlockEntity entity, Direction output, Iterable<ChuteBlockEntity.BeltItem> items,

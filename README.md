@@ -1,12 +1,30 @@
-# Conveyor Belt Plus 3.9.0 · 传送带增强
+# Conveyor Belt Plus 3.9.1 · 传送带增强
 
 **Minecraft 1.20.1 · Forge 47.4.10 · Java 17**
 
-`conveyor_belt_plus-forge-1.20.1-3.9.0.jar` · [更新日志 / Changelog](CHANGELOG.md)
+`conveyor_belt_plus-forge-1.20.1-3.9.1.jar` · [更新日志 / Changelog](CHANGELOG.md)
 
 ## 安装和升级
 
 在客户端和服务器的 `mods` 目录中安装同一份 Forge 版本。请先备份世界和配置，移除旧版本的同模组 JAR。可选集成使用 JEI 15、Jade 11 和 RTS Building 1.1.8-beta。保留 Forge 旧版物品、接口和线路存档。请勿用此版本直接打开 1.21.1 世界。
+
+## 3.9.1 传送带染色与挖掘
+
+主手拿染料瞄准已铺好的带面。普通右键依旧投料，Shift＋右键染相邻支架之间的一段，Ctrl＋右键向两端染整线。单段染色把转向架和自动支架都当作边界。整线染色穿过续接支架，在接口、分流器或线端停止，交叉的线路各自独立。请保持相关区块加载。换成水桶用相同按键清洗，不消耗水。
+
+生存模式每次改色消耗一个染料。整线只用一个，同色、清洗和创造模式不消耗。带面中间约三分之二着色，两侧边框仍显示等级，运输和过滤不受影响。升级、存读档和局部拆除后，保留的带面维持原色。拆下返还对应等级的普通传送带。原版 16 色始终可用，安装 [Dye Depot](https://modrinth.com/mod/dye-depot) 后新增 16 色，移除它后已存的带面颜色仍保留。
+
+在 `conveyor_belt_plus.toml` 中单独调整挖掘硬度，范围为 0.1～64。数值越大，挖掘越慢。工具和附魔仍然生效，创造模式照常瞬拆。
+
+```toml
+[mining]
+chute_hardness = 3.0
+belt_hardness = 2.0
+splitter_hardness = 3.0
+support_hardness = 2.0
+```
+
+联动版本为 Dye Depot 1.3.0，搭配 Forge 47.4.10。客户端和服务端请同时更新至 3.9.1。
 
 ## 操作
 
@@ -31,6 +49,21 @@
 - `chute.standard.items`、`chute.advanced.items` 和 `chute.ultimate.items` 默认每批 64 件，范围 1～4096。
 - 旧 `stacks` 迁移前先备份。各级原默认 1、4、8 都变成 64，其他组数乘以 64 一次。已有 `items` 优先。
 - `splitter.buffer_items` 默认 512。三档过滤上限默认 5、10、15。流体单批上限默认 1000、16000、64000 mB。
+
+## 3.9.1 Belt dyeing and mining
+
+Hold a dye in your main hand and aim at the moving tread. Right-click still loads cargo. Shift + right-click dyes the span between two adjacent supports, including turn guides and automatic supports. Ctrl + right-click follows both directions through continuations until an interface, splitter or open end. A crossing does not join two lines. Keep the route loaded. Use the same gestures with a water bucket to wash without placing or consuming water.
+
+A change costs one dye, even for a whole line. Repeated colors and creative mode cost nothing. The central two thirds take the color. Tier trim and transport behavior are unchanged. Colors survive upgrades, saves and partial cuts. Recovered belts stack normally. [Dye Depot](https://modrinth.com/mod/dye-depot) adds 16 optional colors to the 16 vanilla dyes. Stored colors survive its removal.
+
+The four mining hardness settings in `conveyor_belt_plus.toml` accept 0.1 to 64. Higher values slow mining. Tools, effects and enchantments still apply.
+
+Use an official Dye Depot 1.3.0 jar with Forge 47.4.10 for the optional dye test. The test verifies all 32 registered dyes in a separate world. To check client rendering, first run the base GameTest task without optional mods.
+
+```powershell
+.\gradlew.bat :forge:runGameTest "-PdyeDepotJar=C:/path/to/dye-depot.jar"
+.\gradlew.bat :forge:runClient -PlineClientSmoke=true -PlinePaintSmoke=true
+```
 
 ## Building and testing
 
