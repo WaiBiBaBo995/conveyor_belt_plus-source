@@ -17,6 +17,8 @@ public class SplitterBeltRenderer implements BlockEntityRenderer<ConveyorSplitte
     public void render(ConveyorSplitterBlockEntity entity, float tickDelta, PoseStack matrices,
                        MultiBufferSource consumers, int light, int overlay) {
         if (entity == null || entity.getLevel() == null) return;
+        if (entity instanceof pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity support)
+            SupportRenderer.draw(support, matrices, consumers, light, overlay);
         double clientTime = BeltRenderClock.renderTime(entity.getLevel(), tickDelta);
         for (var route : entity.getRoutes()) {
             var data = route.getBeltData();

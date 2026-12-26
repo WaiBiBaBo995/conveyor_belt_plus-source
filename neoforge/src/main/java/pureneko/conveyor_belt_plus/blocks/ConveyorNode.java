@@ -8,6 +8,13 @@ import net.minecraft.world.item.ItemStack;
 /** Common connection contract for chutes and multi-port logistics blocks. */
 public interface ConveyorNode {
 
+    /** Server-side inspection and exact disconnection for a single output. */
+    default BeltLink link(Direction port) { return null; }
+    default java.util.Map<Direction, BlockPos> inputs() { return java.util.Map.of(); }
+    default void installMounts(Direction port, BeltMounts mounts) {}
+    default void detach(Direction port, java.util.function.Consumer<ItemStack> refund) {}
+    default void disconnectInput(Direction port, BlockPos source) { disconnectIncomingFrom(source); }
+
     /** Only requested on a click/update, not every frame or tick. */
     default BeltPickup.Access pickupAccess(Direction port) { return null; }
 
@@ -27,6 +34,12 @@ public interface ConveyorNode {
     default boolean upgradeOutgoingBelt(Direction port, int tier) { return false; }
 
     void connectIncoming(Direction port, BlockPos source);
+
+    /** Server-built, validated geometry, also used for retaining a section after mining. */
+    void retainCargo(Direction port, float progress, ItemStack stack);
+
+    boolean connectPlanned(Direction port, BlockPos target, Direction targetPort,
+                           List<BlockPos> supports, int tier, BeltMounts receipt);
 
     boolean connectOutgoing(Direction port, BlockPos target, Direction targetPort,
                             List<BlockPos> supports, int beltTier);

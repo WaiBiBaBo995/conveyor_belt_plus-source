@@ -27,13 +27,15 @@ public class ItemContent {
     public static final Supplier<Item> ADVANCED_UNIVERSAL_CHUTE = ITEMS.register("advanced_universal_chute", () -> new TooltipBlockItem(BlockContent.ADVANCED_UNIVERSAL_CHUTE.get(), new Item.Properties()));
     public static final Supplier<Item> ULTIMATE_UNIVERSAL_CHUTE = ITEMS.register("ultimate_universal_chute", () -> new TooltipBlockItem(BlockContent.ULTIMATE_UNIVERSAL_CHUTE.get(), new Item.Properties()));
     public static final Supplier<Item> FLUID_PACKET = ITEMS.register("fluid_packet", () -> new pureneko.conveyor_belt_plus.items.FluidPacketItem(new Item.Properties().stacksTo(1)));
+    public static final Supplier<Item> CHUTE_COPIER = ITEMS.register("chute_copier",
+            () -> new pureneko.conveyor_belt_plus.items.ChuteCopierItem(new Item.Properties().stacksTo(1)));
 
     public static java.util.List<Item> creativeOrder() {
         return java.util.List.of(BELT.get(), ADVANCED_BELT.get(), ULTIMATE_BELT.get(),
                 CHUTE.get(), ADVANCED_CHUTE.get(), ULTIMATE_CHUTE.get(),
                 FLUID_CHUTE.get(), ADVANCED_FLUID_CHUTE.get(), ULTIMATE_FLUID_CHUTE.get(),
                 UNIVERSAL_CHUTE.get(), ADVANCED_UNIVERSAL_CHUTE.get(), ULTIMATE_UNIVERSAL_CHUTE.get(),
-                CONVEYOR_SUPPORT.get(), SPLITTER.get());
+                CONVEYOR_SUPPORT.get(), SPLITTER.get(), CHUTE_COPIER.get());
     }
 
     public static Item beltForTier(int tier) {

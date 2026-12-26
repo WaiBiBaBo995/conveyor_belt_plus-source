@@ -18,18 +18,32 @@ public final class RtsBeltDrafts {
     private record Draft(ResourceLocation dimension, ItemStack stack) {}
     private static final WeakHashMap<Player, Draft> DRAFTS = new WeakHashMap<>();
 
+    public static ItemStack current(Player player) {
+        var draft = DRAFTS.get(player);
+        return draft != null && draft.dimension.equals(player.level().dimension().location()) ? draft.stack : ItemStack.EMPTY;
+    }
+
     public static void copySelection(ItemStack from, ItemStack to) {
         clearSelection(to);
         if (from.has(ComponentContent.BELT_START.get()))
             to.set(ComponentContent.BELT_START.get(), from.get(ComponentContent.BELT_START.get()));
         if (from.has(ComponentContent.BELT_DIR.get()))
             to.set(ComponentContent.BELT_DIR.get(), from.get(ComponentContent.BELT_DIR.get()));
+        if (from.has(ComponentContent.BELT_APPROACH.get()))
+            to.set(ComponentContent.BELT_APPROACH.get(), from.get(ComponentContent.BELT_APPROACH.get()));
+        if (from.has(ComponentContent.BELT_SUPPORT.get()))
+            to.set(ComponentContent.BELT_SUPPORT.get(), true);
+        if (from.has(ComponentContent.BELT_ORIGIN.get()))
+            to.set(ComponentContent.BELT_ORIGIN.get(), from.get(ComponentContent.BELT_ORIGIN.get()));
         if (from.has(ComponentContent.MIDPOINTS.get()))
             to.set(ComponentContent.MIDPOINTS.get(), from.get(ComponentContent.MIDPOINTS.get()));
     }
     public static void clearSelection(ItemStack stack) {
+        stack.remove(ComponentContent.BELT_SUPPORT.get());
         stack.remove(ComponentContent.BELT_START.get());
         stack.remove(ComponentContent.BELT_DIR.get());
+        stack.remove(ComponentContent.BELT_APPROACH.get());
+        stack.remove(ComponentContent.BELT_ORIGIN.get());
         stack.remove(ComponentContent.MIDPOINTS.get());
     }
     public static InteractionResult use(Player player, ItemStack stack, Supplier<InteractionResult> action) {

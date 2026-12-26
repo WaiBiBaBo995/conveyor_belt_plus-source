@@ -6,8 +6,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
-import net.neoforged.neoforge.items.ItemHandlerHelper;
 import org.jetbrains.annotations.Nullable;
+import java.util.function.Predicate;
 
 /** The NeoForge inventory operations used by chute extraction and insertion. */
 public final class ConveyorItemApi {
@@ -25,24 +25,35 @@ public final class ConveyorItemApi {
             this.container = container;
         }
 
-        /** Returns the number inserted; simulation leaves storage unchanged. */
-        public int insert(ItemStack inserted, boolean simulate) {
-            return inserted.getCount() - ItemHandlerHelper.insertItem(container, inserted, simulate).getCount();
-        }
-
-        /** Extracts only matching items and components, up to the requested count. */
-        public int extract(ItemStack extracted) {
-            int total = 0;
-            for (int slot = 0; slot < container.getSlots() && total < extracted.getCount(); slot++) {
-                var available = container.getStackInSlot(slot);
-                if (ItemStack.isSameItemSameComponents(available, extracted)) {
-                    total += container.extractItem(slot, extracted.getCount() - total, false).getCount();
+        /** Offer legal stacks to each slot and count only committed units. Never give a handler the belt's stack. */
+        public int insertBatch(ItemStack batch) {
+            int remaining = batch.getCount();
+            for (int slot = 0; slot < container.getSlots() && remaining > 0; slot++) {
+                while (remaining > 0) {
+                    int amount = Math.min(remaining, batch.getMaxStackSize());
+                    int leftover = container.insertItem(slot, batch.copyWithCount(amount), false).getCount();
+                    if (leftover >= amount) break;
+                    remaining -= amount - leftover;
+                    if (leftover > 0 || container.getSlotLimit(slot) <= amount) break;
                 }
             }
-            return total;
+            return batch.getCount() - remaining;
         }
 
-        public ItemStack getStackInSlot(int slot) { return container.getStackInSlot(slot); }
-        public int getSlotCount() { return container.getSlots(); }
+        /** Choose the first accessible, allowed item and combine only exact matches, in one pass. */
+        public ItemStack extractBatch(int limit, Predicate<ItemStack> allowed) {
+            ItemStack batch = ItemStack.EMPTY;
+            for (int slot = 0; slot < container.getSlots() && batch.getCount() < limit; slot++) {
+                int remaining = limit - batch.getCount();
+                var offer = container.extractItem(slot, remaining, true);
+                if (offer.isEmpty() || (batch.isEmpty() ? !allowed.test(offer)
+                        : !ItemStack.isSameItemSameComponents(batch, offer))) continue;
+                var taken = container.extractItem(slot, Math.min(remaining, offer.getCount()), false);
+                if (taken.isEmpty()) continue;
+                if (batch.isEmpty()) batch = taken.copy();
+                else batch.grow(taken.getCount());
+            }
+            return batch;
+        }
     }
 }

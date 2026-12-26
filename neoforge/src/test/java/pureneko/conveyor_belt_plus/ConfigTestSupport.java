@@ -29,7 +29,7 @@ final class ConfigTestSupport {
         if (!ConveyorConfig.SPEC.isLoaded()) throw new AssertionError("Tests require the real loaded NeoForge SERVER config");
         for (int i = 0; i < 3; i++) {
             ConveyorConfig.SPEEDS[i].set(config.<Number>get(ConveyorConfig.SPEEDS[i].getPath()).doubleValue());
-            ConveyorConfig.STACKS[i].set(config.<Number>get(ConveyorConfig.STACKS[i].getPath()).intValue());
+            ConveyorConfig.ITEMS[i].set(config.<Number>get(ConveyorConfig.ITEMS[i].getPath()).intValue());
             ConveyorConfig.FILTER_LIMITS[i].set(config.<Number>get(ConveyorConfig.FILTER_LIMITS[i].getPath()).intValue());
         }
         ConveyorConfig.SPLITTER_BUFFER.set(config.<Number>get("splitter.buffer_items").intValue());

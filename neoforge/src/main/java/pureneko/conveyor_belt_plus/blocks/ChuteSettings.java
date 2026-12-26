@@ -3,6 +3,7 @@ package pureneko.conveyor_belt_plus.blocks;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import pureneko.conveyor_belt_plus.filter.FilterRules;
+import pureneko.conveyor_belt_plus.filter.FilterRule;
 import pureneko.conveyor_belt_plus.util.ExtractionSide;
 import pureneko.conveyor_belt_plus.util.RedstoneControl;
 
@@ -13,6 +14,13 @@ final class ChuteSettings {
     boolean whitelist;
     int sides = ExtractionSide.DEFAULT_MASK;
     int nextSide;
+
+    void paste(ChuteConfiguration.Page page, FilterRule[] rules) {
+        for (int i = 0; i < rules.length; i++) filters.set(i, rules.length, rules[i]);
+        whitelist = page.whitelist();
+        sides = page.sides();
+        redstone.copyMode(RedstoneControl.Mode.fromId(page.mode()));
+    }
 
     void write(CompoundTag tag, HolderLookup.Provider lookup) {
         filters.write(tag, lookup);

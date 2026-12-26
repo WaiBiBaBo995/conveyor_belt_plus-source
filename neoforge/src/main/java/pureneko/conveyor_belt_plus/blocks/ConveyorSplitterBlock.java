@@ -68,6 +68,22 @@ public class ConveyorSplitterBlock extends HorizontalDirectionalBlock implements
         return new ConveyorSplitterBlockEntity(pos, state);
     }
 
+    @Override protected net.minecraft.world.InteractionResult useWithoutItem(BlockState state, Level level,
+            BlockPos pos, Player player, net.minecraft.world.phys.BlockHitResult hit) {
+        if (!player.getMainHandItem().isEmpty()) return net.minecraft.world.InteractionResult.PASS;
+        if (player instanceof net.minecraft.server.level.ServerPlayer server && level.mayInteract(player, pos)
+                && !server.isSpectator() && server.getAbilities().mayBuild) {
+            var face = hit.getDirection().getAxis().isHorizontal() ? hit.getDirection() : player.getDirection().getOpposite();
+            server.openMenu(new net.minecraft.world.SimpleMenuProvider(
+                    (id, inventory, viewer) -> new pureneko.conveyor_belt_plus.screen.SplitterMenu(id, inventory, pos, face),
+                    getName()), buf -> {
+                buf.writeBlockPos(pos);
+                buf.writeEnum(face);
+            });
+        }
+        return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
     @Override
     public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(Level world, BlockState state,
                                                                               BlockEntityType<T> type) {

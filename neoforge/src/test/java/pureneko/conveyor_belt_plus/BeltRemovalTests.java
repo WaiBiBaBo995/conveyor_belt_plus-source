@@ -1,0 +1,308 @@
+package pureneko.conveyor_belt_plus;
+
+import java.util.List;
+import java.util.function.Consumer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import pureneko.conveyor_belt_plus.blocks.*;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import pureneko.conveyor_belt_plus.registry.*;
+import pureneko.conveyor_belt_plus.util.BeltLayout;
+import pureneko.conveyor_belt_plus.util.FluidPackets;
+import static net.minecraft.core.Direction.*;
+
+@GameTestHolder(ConveyorBeltPlus.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class BeltRemovalTests {
+    private static Player lookDown(GameTestHelper t, BlockPos point) {
+        var player = t.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(point.getCenter().add(0, 1.5, 0));
+        player.setXRot(90);
+        player.setYRot(0);
+        player.setYHeadRot(0);
+        player.setOnGround(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GOLDEN_PICKAXE));
+        return player;
+    }
+
+    private static void join(GameTestHelper t, BlockPos a, Direction dir, BlockPos b, List<BlockPos> braces, int cost) {
+        var level = t.getLevel();
+        var source = ConveyorNodeUtil.get(level, a);
+        var target = ConveyorNodeUtil.get(level, b);
+        t.assertTrue(source.connectOutgoing(dir, b, dir.getOpposite(), List.of(), 1), "join test nodes");
+        target.connectIncoming(dir.getOpposite(), a);
+        source.installMounts(dir, BeltMounts.capture(level, cost, braces, List.of()));
+    }
+
+
+    private static int drops(GameTestHelper t, BlockPos pos, net.minecraft.world.item.Item item) {
+        return t.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(1)).stream()
+                .filter(e -> e.getItem().is(item)).mapToInt(e -> e.getItem().getCount()).sum();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void thirtyTwoPlusEight(GameTestHelper t) {
+        var w = t.getLevel();
+        int y = 75;
+        for (int distance : new int[]{5, 20, 36, -5, -20, -36}) {
+            var a = t.absolutePos(new BlockPos(1, y, 2));
+            y += 5;
+            var bend = a.east(6);
+            var mid = a.east(16);
+            var anchor = a.east(32);
+            var end = a.east(40);
+            var other = end.south(5);
+            var chute = BeltBuildTests.chute(t, a, EAST);
+            for (var pos : List.of(bend, mid, anchor)) w.setBlockAndUpdate(pos, BeltLayout.support(EAST));
+            var relay = (ConveyorSupportBlockEntity) w.getBlockEntity(anchor);
+            var splitter = SplitterValveTests.splitter(t, end);
+            BeltBuildTests.chute(t, other, NORTH);
+            t.assertTrue(chute.connectOutgoing(EAST, anchor, WEST, List.of(bend), 1), "first run");
+            relay.connectIncoming(WEST, a);
+            chute.installMounts(EAST, BeltMounts.capture(w, 2, List.of(bend, mid), List.of(bend)).withCuts(List.of(mid)));
+            join(t, anchor, EAST, end, List.of(), 1);
+            join(t, end, SOUTH, other, List.of(), 1);
+            t.assertTrue(splitter.acceptFromBelt(new ItemStack(Items.COAL, 21), WEST), "seed buffer");
+            chute.retainCargo(EAST, .2f, new ItemStack(Items.DIAMOND, 96));
+            chute.retainCargo(EAST, .75f, FluidPackets.create(new FluidStack(Fluids.LAVA, 1234)));
+            relay.retainCargo(EAST, .6f, new ItemStack(Items.IRON_INGOT, 17));
+            var at = a.east(Math.abs(distance));
+            var player = lookDown(t, at);
+            var key = new BeltLink.Key(Math.abs(distance) > 32 ? anchor : a, EAST);
+            t.assertTrue(BeltMining.hold(player, key, distance < 0), "mine at " + distance);
+            t.assertTrue(drops(t, at, ItemContent.BELT.get()) == (distance < 0 ? 3 : 1)
+                    && drops(t, at, Items.IRON_INGOT) == (distance < 0 || distance == 36 ? 17 : 0)
+                    && drops(t, at, Items.DIAMOND) == (distance < 0 || distance == 5 ? 96 : 0), "refund " + distance);
+            var fluid = w.getEntitiesOfClass(ItemEntity.class, new AABB(at).inflate(1)).stream()
+                    .mapToInt(e -> FluidPackets.amount(e.getItem())).sum();
+            t.assertTrue(fluid == (distance < 0 || distance == 20 ? 1234 : 0), "fluid parcel " + distance);
+            t.assertTrue(w.getBlockEntity(a) == chute && w.getBlockEntity(bend) != null && w.getBlockEntity(mid) != null
+                    && w.getBlockEntity(anchor) == relay && w.getBlockEntity(end) == splitter && splitter.isPortUsed(SOUTH)
+                    && splitter.getCachedItemCount() == 21 && w.getBlockEntity(other) != null, "parts, branch and cache");
+            var stand = (ConveyorSupportBlockEntity) w.getBlockEntity(mid);
+            if (distance == 5) {
+                t.assertTrue(chute.link(EAST) == null && stand.link(EAST).target().equals(anchor)
+                        && FluidPackets.amount(stand.pickupAccess(EAST).items().getFirst().stack) == 1234, "downstream retained");
+                float before = stand.pickupAccess(EAST).items().getFirst().progress;
+                stand.tick(w, mid, stand.getBlockState(), stand);
+                t.assertTrue(stand.pickupAccess(EAST).items().getFirst().progress > before, "downstream moves");
+            } else if (distance == 20) {
+                var original = chute.getBeltData().arcPath().position(.33);
+                chute.loadWithComponents(chute.saveWithFullMetadata(w.registryAccess()), w.registryAccess());
+                t.assertTrue(chute.link(EAST).target().equals(mid) && chute.link(EAST).mounts().units() == 1
+                        && original.distanceToSqr(chute.getBeltData().arcPath().position(.33)) < 1e-9
+                        && relay.inputs().isEmpty() && relay.link(EAST) != null, "retained arc and ports after reload");
+                var waiting = chute.pickupAccess(EAST).items().getFirst();
+                waiting.progress(1);
+                chute.tick(w, a, chute.getBlockState(), chute);
+                t.assertTrue(chute.pickupAccess(EAST).items().size() == 1 && waiting.stack.getCount() == 96, "wait");
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.BELT.get()));
+                t.assertTrue(BeltBuildTests.click(player, mid, UP), "start at cut");
+                player.setShiftKeyDown(true);
+                t.assertTrue(BeltBuildTests.click(player, anchor, UP)
+                        && player.getMainHandItem().isEmpty(), "rejoin costs a belt");
+                chute.tick(w, a, chute.getBlockState(), chute);
+                t.assertTrue(chute.pickupAccess(EAST).items().isEmpty() && stand.pickupAccess(EAST).items().size() == 1
+                        && stand.pickupAccess(EAST).items().getFirst().stack.getCount() == 96, "resumes once");
+            } else if (distance == 36) {
+                t.assertTrue(chute.link(EAST).target().equals(anchor) && relay.link(EAST) == null, "last only");
+            } else t.assertTrue(chute.link(EAST) == null && !stand.anchored() && !relay.anchored()
+                    && !splitter.isPortUsed(WEST), "Ctrl stops at splitter");
+        }
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void bracesAndLostAnchors(GameTestHelper t) {
+        var w = t.getLevel();
+        for (int i = 0; i < 4; i++) {
+            var a = t.absolutePos(new BlockPos(1, 111 + i * 4, 4));
+            var mid = a.east(16);
+            var b = a.east(32);
+            var c = b.east(8);
+            var source = BeltBuildTests.chute(t, a, EAST);
+            w.setBlockAndUpdate(mid, BeltLayout.support(EAST));
+            w.setBlockAndUpdate(b, BeltLayout.support(EAST));
+            BeltBuildTests.chute(t, c, WEST);
+            var stand = (ConveyorSupportBlockEntity) w.getBlockEntity(mid);
+            var relay = (ConveyorSupportBlockEntity) w.getBlockEntity(b);
+            t.assertTrue(source.connectOutgoing(EAST, b, WEST, List.of(mid), 1), "manual guide");
+            relay.connectIncoming(WEST, a);
+            source.installMounts(EAST, BeltMounts.capture(w, 2, List.of(mid), List.of(mid)));
+            if (i == 0 || i == 1) {
+                if (i == 1) w.removeBlock(mid, false);
+                var at = a.east(20);
+                t.assertTrue(BeltMining.hold(lookDown(t, at), new BeltLink.Key(a, EAST), false)
+                        && drops(t, at, ItemContent.BELT.get()) == i + 1
+                        && (i == 1 ? source.link(EAST) == null : source.link(EAST).target().equals(mid)),
+                        "dual-purpose guide or missing boundary " + i);
+            } else {
+                source.retainCargo(EAST, .8f, new ItemStack(Items.DIAMOND, 32));
+                if (i == 2) join(t, b, EAST, c, List.of(), 1);
+                w.removeBlock(b, false);
+                t.assertTrue(stand.inputs().get(WEST).equals(a) && source.link(EAST).target().equals(mid)
+                        && drops(t, b, ItemContent.BELT.get()) == (i == 3 ? 1 : 2)
+                        && drops(t, b, Items.DIAMOND) == 32, "lost adjacent sections " + i);
+            }
+        }
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void shortBendAndCreative(GameTestHelper t) {
+        var w = t.getLevel();
+        for (int i = 0; i < 2; i++) {
+            var a = t.absolutePos(new BlockPos(1, 54 + i * 5, 4));
+            var b = a.east(12);
+            var guide = a.east(6).south();
+            var chute = BeltBuildTests.chute(t, a, EAST);
+            var end = BeltBuildTests.chute(t, b, WEST);
+            w.setBlockAndUpdate(guide, BeltLayout.support(EAST));
+            t.assertTrue(chute.connectOutgoing(EAST, b, WEST, List.of(guide), 1), "short bend");
+            end.connectIncoming(WEST, a);
+            chute.installMounts(EAST, BeltMounts.capture(w, 1, List.of(guide), List.of(guide)));
+            chute.retainCargo(EAST, .8f, new ItemStack(Items.DIAMOND, 20));
+            var point = chute.getBeltData().arcPath().position(i == 0 ? .24 : .76);
+            var player = i == 0 ? lookDown(t, a) : t.makeMockPlayer(GameType.CREATIVE);
+            player.setPos(point.add(0, 1.5, 0));
+            player.setXRot(90);
+            var hit = BlockPos.containing(point);
+            t.assertTrue(BeltMining.hold(player, new BeltLink.Key(a, EAST), false) && chute.link(EAST) == null
+                    && w.getBlockEntity(guide) != null && drops(t, hit, Items.DIAMOND) == 20
+                    && drops(t, hit, ItemContent.BELT.get()) == 1 - i, "short bend / creative " + i);
+        }
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void bothSidesOfGapSurviveReload(GameTestHelper t) {
+        var w = t.getLevel();
+        var a = t.absolutePos(new BlockPos(-24, 145, 3));
+        var end = a.east(64);
+        var source = BeltBuildTests.chute(t, a, EAST);
+        var target = BeltBuildTests.chute(t, end, WEST);
+        var cuts = List.of(a.east(16), a.east(32), a.east(48));
+        for (var pos : cuts) w.setBlockAndUpdate(pos, BeltLayout.support(EAST));
+        join(t, a, EAST, end, cuts, 4);
+        source.retainCargo(EAST, .10f, new ItemStack(Items.REDSTONE, 28));
+        source.retainCargo(EAST, .40f, new ItemStack(Items.GOLD_INGOT, 70));
+        source.retainCargo(EAST, .70f, FluidPackets.create(new FluidStack(Fluids.WATER, 947)));
+        source.retainCargo(EAST, .95f, new ItemStack(Items.SNOWBALL, 64));
+        var hit = a.east(26);
+        t.assertTrue(BeltMining.hold(lookDown(t, hit), new BeltLink.Key(a, EAST), false)
+                && drops(t, hit, Items.GOLD_INGOT) == 70 && drops(t, hit, ItemContent.BELT.get()) == 1,
+                "only the second span drops");
+        var tail = ConveyorNodeUtil.support(w, a.east(32));
+        for (var node : List.of(source, tail, target))
+            node.loadWithComponents(node.saveWithFullMetadata(w.registryAccess()), w.registryAccess());
+        t.assertTrue(source.link(EAST).target().equals(a.east(16)) && tail.link(EAST).target().equals(end)
+                && tail.link(EAST).mounts().units() == 2 && target.inputs().get(WEST).equals(a.east(32))
+                && source.pickupAccess(EAST).items().getFirst().stack.getCount() == 28
+                && tail.pickupAccess(EAST).items().size() == 2, "both sides and new ownership");
+        hit = a.east(54);
+        t.assertTrue(BeltMining.hold(lookDown(t, hit), new BeltLink.Key(a.east(32), EAST), false),
+                "can mine reloaded fragment " + tail.link(EAST));
+        t.assertTrue(drops(t, hit, Items.SNOWBALL) == 64 && drops(t, hit, ItemContent.BELT.get()) == 1,
+                "recut drops " + drops(t, hit, Items.SNOWBALL) + " snowballs and " + drops(t, hit, ItemContent.BELT.get()) + " belts");
+        t.assertTrue(tail.link(EAST) != null && tail.link(EAST).target().equals(a.east(48))
+                && tail.link(EAST).mounts().units() == 1, "reindexed brace " + tail.link(EAST));
+        t.assertTrue(FluidPackets.amount(tail.pickupAccess(EAST).items().getFirst().stack) == 947,
+                "recut a saved fragment without duplicating a packet");
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void heldWorkIsServerTimed(GameTestHelper t) {
+        var a = t.absolutePos(new BlockPos(2, 64, 6));
+        var b = a.east(9);
+        var source = BeltBuildTests.chute(t, a, EAST);
+        BeltBuildTests.chute(t, b, WEST);
+        join(t, a, EAST, b, List.of(), 1);
+        var key = new BeltLink.Key(a, EAST);
+        var at = a.east(4);
+        var player = lookDown(t, at);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        int ticks = (int) Math.ceil(1 / BeltMining.speed(player, at));
+        t.assertTrue(ticks > 4 && ticks < 50, "normal hand break time");
+        for (int i = 0; i < 50; i++) t.assertFalse(BeltMining.hold(player, key, false), "one tick cannot be replayed");
+        t.runAtTickTime(1, () -> {
+            player.setXRot(-90);
+            t.assertFalse(BeltMining.hold(player, key, false), "looking away cancels");
+            player.setXRot(90);
+        });
+        for (int i = 0; i < ticks; i++) {
+            final int elapsed = i + 1;
+            t.runAtTickTime(i + 2, () -> {
+                boolean done = BeltMining.hold(player, key, false);
+                t.assertTrue(done == (elapsed == ticks), "server mining tick " + elapsed + "/" + ticks);
+                if (done) {
+                    t.assertTrue(source.link(EAST) == null && drops(t, at, ItemContent.BELT.get()) == 1,
+                            "only one bare hand refund");
+                    t.succeed();
+                }
+            });
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void miningSpeedProtectionAndRace(GameTestHelper t) {
+        var w = t.getLevel();
+        var a = t.absolutePos(new BlockPos(1, 41, 4));
+        var b = a.east(9);
+        var chute = BeltBuildTests.chute(t, a, EAST);
+        BeltBuildTests.chute(t, b, WEST);
+        join(t, a, EAST, b, List.of(), 1);
+        var key = new BeltLink.Key(a, EAST);
+        var at = a.east(4);
+        var player = lookDown(t, at);
+        var rival = lookDown(t, at);
+        float gold = BeltMining.speed(player, at);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        float hand = BeltMining.speed(player, at);
+        player.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 60, 1));
+        t.assertTrue(BeltMining.speed(player, at) > hand && gold > hand && hand > 0, "haste/pick/hand");
+        player.removeAllEffects();
+        player.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 60, 0));
+        t.assertTrue(BeltMining.speed(player, at) < hand, "fatigue");
+        player.removeAllEffects();
+        var pick = new ItemStack(Items.IRON_PICKAXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, pick);
+        float plain = BeltMining.speed(player, at);
+        pick.enchant(w.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT)
+                .getOrThrow(net.minecraft.world.item.enchantment.Enchantments.EFFICIENCY), 3);
+        player.tick();
+        player.setOnGround(true);
+        t.assertTrue(BeltMining.speed(player, at) > plain, "efficiency");
+        player.setPos(at.getCenter().add(0, 10, 0));
+        t.assertFalse(BeltMining.hold(player, key, false), "range");
+        player.setPos(at.getCenter().add(0, 1.5, 0));
+        w.setBlockAndUpdate(at.above(), Blocks.STONE.defaultBlockState());
+        t.assertFalse(BeltMining.hold(player, key, false), "obstacle");
+        w.removeBlock(at.above(), false);
+        Consumer<BlockEvent.BreakEvent> deny = event -> { if (event.getPos().equals(at)) event.setCanceled(true); };
+        NeoForge.EVENT_BUS.addListener(deny);
+        try { t.assertFalse(BeltMining.hold(player, key, false), "veto"); }
+        finally { NeoForge.EVENT_BUS.unregister(deny); }
+        chute.retainCargo(EAST, .5f, new ItemStack(Items.GOLD_INGOT, 85));
+        t.assertTrue(BeltMining.hold(rival, key, false) && !BeltMining.hold(player, key, false)
+                && drops(t, at, Items.GOLD_INGOT) == 85 && drops(t, at, ItemContent.BELT.get()) == 1, "no double refund");
+        t.succeed();
+    }
+}

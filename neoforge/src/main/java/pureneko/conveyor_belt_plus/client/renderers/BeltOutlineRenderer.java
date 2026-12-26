@@ -1,26 +1,29 @@
 package pureneko.conveyor_belt_plus.client.renderers;
 
-import pureneko.conveyor_belt_plus.registry.BlockContent;
 import pureneko.conveyor_belt_plus.registry.ComponentContent;
 import pureneko.conveyor_belt_plus.util.ChutePlacementPlan;
+import pureneko.conveyor_belt_plus.util.BeltLayout;
+import pureneko.conveyor_belt_plus.util.BeltSupplies;
+import pureneko.conveyor_belt_plus.registry.ItemContent;
+import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity;
 import pureneko.conveyor_belt_plus.items.BeltItem;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity.BeltData;
-import pureneko.conveyor_belt_plus.blocks.ConveyorNode;
 import pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.List;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.util.Tuple;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -28,7 +31,8 @@ import net.minecraft.world.phys.Vec3;
 /** A translucent projection of the very same mesh used by a constructed belt. */
 public class BeltOutlineRenderer {
     private record PreviewKey(ClientLevel world, long tick, BlockPos clicked, Direction face, Direction look,
-                              BlockPos start, Direction startFacing, Object item, Object midpoints, int chutes, boolean sneak, boolean miss) {}
+                              BlockPos start, Direction startFacing, Direction approach, Object item, Object midpoints,
+                              int chutes, boolean sneak, boolean miss, boolean supportStart, boolean supportEnd) {}
     private static long previewFrames;
     public static long previewFrames() { return previewFrames; }
     public static boolean previewValid() { return plannedValid; }
@@ -39,8 +43,59 @@ public class BeltOutlineRenderer {
     private static BlockPos plannedOrigin;
     private static ChuteBeltRenderer.Quad[] plannedMesh;
     private static boolean plannedValid;
+    private static BeltLayout layout;
+    private static long lastPreview;
+    private static int available(LocalPlayer player, ItemStack stack, net.minecraft.world.item.Item item) {
+        int local = BeltSupplies.available(player, stack, item);
+        return net.neoforged.fml.ModList.get().isLoaded("rtsbuilding")
+                ? pureneko.conveyor_belt_plus.compat.rts.RtsClient.available(item, local) : local;
+    }
+    public static void drawCost(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event) {
+        var client = Minecraft.getInstance();
+        var player = client.player;
+        if (player == null || player.isSpectator() || client.screen != null || client.options.hideGui
+                || layout == null || client.level != previewKey.world() || lastPreview + 150_000_000L < System.nanoTime()) return;
+        var held = player.getMainHandItem();
+        if (held.getItem() != previewKey.item() || !previewKey.start().equals(held.get(ComponentContent.BELT_START.get()))) return;
+        var text = Component.empty().append(cost("belts", layout.units(), available(player, held, held.getItem())))
+                .append("   ").append(cost("supports", layout.supports(), available(player, held, ItemContent.CONVEYOR_SUPPORT.get())))
+                .append("   ").append(cost("chutes", layout.chutes(), previewKey.chutes()));
+        var graphics = event.getGuiGraphics();
+        int half = client.font.width(text) / 2 + 5;
+        var gui = client.gui;
+        // NeoForge has already accounted for heart rows, armour, air, hunger and mount health.
+        int height = Math.max(gui.leftHeight, gui.rightHeight);
+        int occupied = height - 10;
+        if (visible(ITEM_NAME, gui)) occupied = Math.max(occupied, Math.max(height, 59) - (player.isCreative() ? 14 : 0));
+        if (visible(ACTION_BAR, gui)) occupied = Math.max(height + 9, 68) + 4;
+        graphics.pose().pushPose();
+        graphics.pose().translate(graphics.guiWidth() / 2f, Math.max(4, graphics.guiHeight() - occupied - 14), 0);
+        graphics.pose().scale(.8f, .8f, 1);
+        graphics.fill(-half, -3, half, 11, 0xB0101318);
+        graphics.drawCenteredString(client.font, text, 0, 0, 0xFFFFFF);
+        graphics.pose().popPose();
+    }
+
+    private static Component cost(String type, int need, int available) {
+        var label = Component.translatable("message.conveyor_belt_plus.cost." + type, need);
+        return available < need ? label.withStyle(net.minecraft.ChatFormatting.RED, net.minecraft.ChatFormatting.BOLD) : label;
+    }
+
+    // Gui has no public visibility query for these two timed layers. If unavailable, reserve both rows.
+    private static final java.lang.reflect.Field ITEM_NAME = timer("toolHighlightTimer");
+    private static final java.lang.reflect.Field ACTION_BAR = timer("overlayMessageTime");
+    private static java.lang.reflect.Field timer(String name) {
+        try {
+            var field = Gui.class.getDeclaredField(name);
+            return field.trySetAccessible() ? field : null;
+        } catch (ReflectiveOperationException | SecurityException ignored) { return null; }
+    }
+    private static boolean visible(java.lang.reflect.Field timer, Gui gui) {
+        try { return timer == null || timer.getInt(gui) > 0; }
+        catch (IllegalAccessException ignored) { return true; }
+    }
     public static void clear() {
-        previewKey = null; plannedData = cachedData = null;
+        layout = null; previewKey = null; plannedData = cachedData = null;
         plannedMesh = cachedMesh = null; plannedOrigin = cachedOrigin = null;
     }
     private static ChuteBlockEntity.BeltData cachedData;
@@ -57,9 +112,13 @@ public class BeltOutlineRenderer {
             if (player == null || !(remote == null ? player.isShiftKeyDown() : net.minecraft.client.gui.screens.Screen.hasShiftDown()) || player.isSpectator() || !player.getAbilities().mayBuild
                     || !(selected.getItem() instanceof BeltItem held)
                     || !(cursor instanceof BlockHitResult hit)) return;
-            var node = ConveyorNodeUtil.get(world, hit.getBlockPos());
+            var node = ConveyorNodeUtil.at(world, hit);
             var port = node instanceof ChuteBlockEntity chute ? chute.getOwnFacing()
                     : hit.getDirection().getAxis().isHorizontal() ? hit.getDirection() : player.getDirection().getOpposite();
+            if (node instanceof ConveyorSupportBlockEntity support) {
+                if (selected.has(ComponentContent.BELT_START.get())) return;
+                port = support.continuation(port);
+            }
             var access = node == null ? null : node.pickupAccess(port);
             if (access == null || access.data() == null || !pureneko.conveyor_belt_plus.util.TierUpgrade.isUpgrade(access.tier(), held.getBeltTier())) return;
             target = new pureneko.conveyor_belt_plus.client.BeltPickupTarget.UpgradeTarget(hit.getBlockPos(), port, access.data(), access.tier(), held.getBeltTier());
@@ -105,23 +164,31 @@ public class BeltOutlineRenderer {
         boolean miss = hit.getType() == HitResult.Type.MISS;
         boolean hasStart = stack.get(ComponentContent.BELT_START.get()) != null;
         var clicked = hit.getBlockPos();
-        var node = miss ? null : ConveyorNodeUtil.get(world, clicked);
+        var node = miss ? null : ConveyorNodeUtil.at(world, hit);
         var port = node != null && hit.getDirection().getAxis().isVertical()
                 ? horizontalFacing.getOpposite() : hit.getDirection();
         if (node instanceof ChuteBlockEntity chute) port = chute.getOwnFacing();
-        else if (node == null) port = ChutePlacementPlan.facing(hit.getDirection(), horizontalFacing, sneak, !hasStart);
-        if (sneak && node != null && node.outgoingBeltTier(port) > 0) return;
+        else if (node == null) port = BeltLayout.facing(world, clicked, hit.getDirection(), horizontalFacing, sneak, !hasStart);
+        if (node instanceof ConveyorSupportBlockEntity support && !hasStart)
+            port = support.continuation(sneak ? hit.getDirection() : horizontalFacing);
+        if (sneak && node != null && !(hasStart && node instanceof ConveyorSupportBlockEntity)
+                && node.outgoingBeltTier(port) > 0) return;
         int availableChutes = player.isCreative() ? Integer.MAX_VALUE
                 : ChutePlacementPlan.count(ChutePlacementPlan.orderedInventory(player));
 
         var start = stack.get(ComponentContent.BELT_START.get());
         var startFacing = stack.get(ComponentContent.BELT_DIR.get());
+        var approach = stack.get(ComponentContent.BELT_APPROACH.get());
+        boolean supportStart = stack.has(ComponentContent.BELT_SUPPORT.get());
+        boolean isSupport = node instanceof ConveyorSupportBlockEntity;
         var key = new PreviewKey(world, world.getGameTime(), clicked, hit.getDirection(), horizontalFacing,
-                start, startFacing, stack.getItem(), stack.get(ComponentContent.MIDPOINTS.get()), availableChutes, sneak, miss);
+                start, startFacing, approach, stack.getItem(), stack.get(ComponentContent.MIDPOINTS.get()), availableChutes, sneak, miss, supportStart, isSupport);
+        lastPreview = System.nanoTime();
         if (key.equals(previewKey)) {
             draw(world, plannedData, plannedOrigin, camera, matrices, consumers, plannedValid, beltItem.getBeltTier());
             return;
         }
+        layout = null;
         previewKey = key;
         plannedData = null;
         plannedMesh = null;
@@ -129,9 +196,11 @@ public class BeltOutlineRenderer {
         if (start == null || startFacing == null) {
             if (miss) return;
             var position = node != null ? clicked : clicked.relative(hit.getDirection());
+            var kind = BeltLayout.endpoint(world, position, port, clicked);
             boolean valid = node != null ? node.hasOutputPort(port) && !node.isPortUsed(port)
-                    : world.getBlockState(position).canBeReplaced() && availableChutes >= 1;
-            var from = ChuteBlockEntity.BeltData.anchor(world, position, port);
+                    : BeltLayout.replaceable(world, position) && (kind == BeltLayout.End.CHUTE
+                    ? availableChutes >= 1 : available(player, stack, ItemContent.CONVEYOR_SUPPORT.get()) > 0);
+            var from = isSupport ? position.getCenter() : BeltLayout.anchor(world, position, port, kind);
             var tangent = Vec3.atLowerCornerOf(port.getNormal());
             var data = new ChuteBlockEntity.BeltData(
                     List.of(new Tuple<>(from, tangent), new Tuple<>(from.add(tangent.scale(0.8)), tangent)),
@@ -143,36 +212,48 @@ public class BeltOutlineRenderer {
         var midpoints = BeltItem.getStoredMidpoints(stack, world);
         BlockPos end;
         Direction endPort;
-        boolean isSupport = !miss && world.getBlockState(clicked).is(BlockContent.CONVEYOR_SUPPORT_BLOCK.get());
         boolean validEnd;
-        if (node != null) {
+        if (isSupport) {
+            end = clicked;
+            var last = midpoints.isEmpty() ? start : midpoints.getLast().getA();
+            endPort = BeltItem.supportInlet(last, clicked, port);
+            validEnd = midpoints.stream().noneMatch(point -> point.getA().equals(clicked));
+        } else if (node != null) {
             end = clicked;
             endPort = port;
-            validEnd = node.hasInputPort(port) && !node.isPortUsed(port);
-        } else if (isSupport) {
-            end = clicked;
-            var facing = world.getBlockState(clicked).getValue(HorizontalDirectionalBlock.FACING);
-            var last = midpoints.isEmpty() ? start : midpoints.getLast().getA();
-            var travel = end.relative(facing.getOpposite()).distSqr(last)
-                    < end.relative(facing).distSqr(last) ? facing : facing.getOpposite();
-            endPort = travel.getOpposite();
-            validEnd = midpoints.stream().noneMatch(point -> point.getA().equals(clicked));
+            validEnd = true;
         } else {
             end = miss ? clicked : clicked.relative(hit.getDirection());
             endPort = port;
             validEnd = world.getBlockState(end).canBeReplaced();
         }
         if (start.equals(end)) return;
-        var startNode = ConveyorNodeUtil.get(world, start);
-        boolean validStart = startNode == null ? world.getBlockState(start).canBeReplaced()
+        var startNode = supportStart ? ConveyorNodeUtil.support(world, start) : ConveyorNodeUtil.get(world, start);
+        boolean validStart = startNode == null ? !supportStart && world.getBlockState(start).canBeReplaced()
                 : startNode.hasOutputPort(startFacing) && !startNode.isPortUsed(startFacing);
-        int needed = (startNode == null ? 1 : 0) + (node == null && !isSupport ? 1 : 0);
-        var validData = ChuteBlockEntity.BeltData.create(world, start, startFacing, end, endPort, midpoints,
-                true, pureneko.conveyor_belt_plus.config.ConveyorConfig.minimumBeltTurnRadius(),
-                pureneko.conveyor_belt_plus.config.ConveyorConfig.minimumBeltAngle());
-        boolean valid = !miss && validStart && validEnd && availableChutes >= needed && validData != null;
-        var data = miss ? null : validData != null ? validData
-                : ChuteBlockEntity.BeltData.create(world, start, startFacing, end, endPort, midpoints, false);
+        var origin = stack.get(ComponentContent.BELT_ORIGIN.get());
+        if (origin != null && !origin.dimension().equals(world.dimension())) return;
+        layout = miss ? null : BeltLayout.plan(world, start, startFacing, end, endPort, midpoints, origin, clicked, approach, supportStart, isSupport);
+        if (layout != null && node != null && (!isSupport || sneak))
+            validEnd &= node.hasInputPort(layout.in()) && !node.isPortUsed(layout.in());
+        var validData = layout == null ? null : layout.path();
+        boolean valid = validStart && validEnd && layout != null && layout.blocked() == null
+                && midpoints.size() == stack.getOrDefault(ComponentContent.MIDPOINTS.get(), List.of()).size()
+                && availableChutes >= layout.chutes()
+                && available(player, stack, stack.getItem()) >= layout.units()
+                && available(player, stack, ItemContent.CONVEYOR_SUPPORT.get()) >= layout.supports()
+                && pureneko.conveyor_belt_plus.util.SplineUtil.meetsMinimumIncline(validData.arcPath(),
+                        pureneko.conveyor_belt_plus.config.ConveyorConfig.minimumBeltAngle());
+        var data = validData;
+        if (!miss && data == null) {
+            var startKind = BeltLayout.endpoint(world, start, startFacing, origin == null ? null : origin.pos());
+            var endKind = BeltLayout.endpoint(world, end, endPort, clicked);
+            var tangent = approach == null || endPort.getAxis().isVertical() ? endPort : approach;
+            // A rejected turn is still drawn at the clicked anchor, even when no usable spline exists.
+            var from = supportStart ? start.getCenter() : BeltLayout.anchor(world, start, startFacing, startKind);
+            var to = isSupport ? end.getCenter() : BeltLayout.inletAnchor(world, end, endPort, endKind, tangent);
+            data = BeltData.createAt(start, startFacing, end, tangent, midpoints, false, 0, 0, from, to);
+        }
         if (data == null) {
             // Invalid temporary geometry is a red guide, never a constructible route.
             var a = ChuteBlockEntity.BeltData.anchor(world, start, startFacing);
@@ -203,5 +284,27 @@ public class BeltOutlineRenderer {
         BeltMeshRenderer.draw(world, quads, matrices, consumers, tier, 0, OverlayTexture.NO_OVERLAY,
                 valid ? 0xA060FFD0 : 0xB0FF6060, true, data.isVertical());
         matrices.popPose();
+        if (layout != null && !layout.toPlace().isEmpty()) drawSupports(world, matrices, consumers, cameraPos, valid);
+    }
+
+    /** Show the exact stand footprints and highlight a blocked position before committing. */
+    private static void drawSupports(ClientLevel world, PoseStack matrices, MultiBufferSource consumers,
+                                     Vec3 camera, boolean valid) {
+        var lines = consumers.getBuffer(net.minecraft.client.renderer.RenderType.lines());
+        for (var entry : layout.toPlace().entrySet()) {
+            var pos = entry.getKey();
+            if (pos.distToCenterSqr(camera) > 128 * 128) continue;
+            matrices.pushPose();
+            matrices.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
+            if (pos.equals(layout.blocked())) {
+                net.minecraft.client.renderer.LevelRenderer.renderLineBox(matrices, lines,
+                        -.005, -.005, -.005, 1.005, 1.005, 1.005, 1f, .2f, .12f, 1f);
+            } else {
+                BeltLayout.support(entry.getValue()).getShape(world, pos).forAllBoxes((x1, y1, z1, x2, y2, z2) ->
+                        net.minecraft.client.renderer.LevelRenderer.renderLineBox(matrices, lines, x1, y1, z1, x2, y2, z2,
+                                valid ? .45f : 1f, valid ? 1f : .38f, valid ? .83f : .36f, .93f));
+            }
+            matrices.popPose();
+        }
     }
 }

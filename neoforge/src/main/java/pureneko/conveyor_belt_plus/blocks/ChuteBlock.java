@@ -29,6 +29,8 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.phys.shapes.EntityCollisionContext;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -47,6 +49,7 @@ import java.util.Optional;
 
 public class ChuteBlock extends DirectionalBlock implements EntityBlock {
 
+    public static final BooleanProperty SUPPORTED = BooleanProperty.create("supported");
     private static final java.util.Map<Direction, VoxelShape> SHAPES = new java.util.EnumMap<>(Direction.class);
 
     private static VoxelShape createShape(Direction direction) {
@@ -79,15 +82,18 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
     public ChuteBlock(Properties settings, int tier) { this(settings, tier, ChuteKind.ITEM); }
 
     public ChuteBlock(Properties settings, int tier, ChuteKind kind) {
-        super(settings);
+        super(settings.dynamicShape());
         this.kind = kind;
         this.tier = pureneko.conveyor_belt_plus.util.BeltTiers.normalize(tier);
-        registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH));
+        registerDefaultState(defaultBlockState().setValue(FACING, Direction.NORTH).setValue(SUPPORTED, false));
     }
 
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level world, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
-        if (stack.getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem)
+        if (stack.getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem
+                || stack.getItem() instanceof pureneko.conveyor_belt_plus.items.ChuteCopierItem
+                || stack.getItem() instanceof net.minecraft.world.item.BlockItem block && block.getBlock() instanceof ConveyorSupportBlock
+                || SharedSupport.hitSupport(world, pos, hit.getLocation()))
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         openMenu(world, pos, player);
         return ItemInteractionResult.SUCCESS;
@@ -95,6 +101,7 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player, BlockHitResult hit) {
+        if (SharedSupport.hitSupport(world, pos, hit.getLocation())) return InteractionResult.PASS;
         openMenu(world, pos, player);
         return InteractionResult.SUCCESS;
     }
@@ -131,15 +138,38 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
         if (!world.isClientSide && world.getBlockEntity(pos) instanceof ChuteBlockEntity chute) chute.updateRedstoneSignal();
     }
 
-    @Override
-    protected VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
-        var dir = state.getValue(FACING);
-        return SHAPES.computeIfAbsent(dir, ChuteBlock::createShape);
+    static VoxelShape faceShape(BlockState state) {
+        return SHAPES.computeIfAbsent(state.getValue(FACING), ChuteBlock::createShape);
+    }
+
+    @Override protected boolean canBeReplaced(BlockState state, BlockPlaceContext context) {
+        return !state.getValue(SUPPORTED) && context.getItemInHand().getItem() instanceof net.minecraft.world.item.BlockItem item
+                && item.getBlock() instanceof ConveyorSupportBlock;
+    }
+
+    @Override protected VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        var face = faceShape(state);
+        if (!state.getValue(SUPPORTED)) return face;
+        var stand = ConveyorSupportBlock.shape(world, pos, state.getValue(FACING));
+        if (context instanceof EntityCollisionContext c && c.getEntity() instanceof Player player)
+            return SharedSupport.selection(player, pos, face, stand);
+        return Shapes.or(face, stand);
+    }
+
+    @Override protected VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return getShape(state, world, pos, CollisionContext.empty());
+    }
+
+    @Override public ItemStack getCloneItemStack(BlockState state, net.minecraft.world.phys.HitResult hit,
+                  net.minecraft.world.level.LevelReader world, BlockPos pos, Player player) {
+        return SharedSupport.hitSupport(world, pos, hit.getLocation())
+                ? new ItemStack(pureneko.conveyor_belt_plus.registry.ItemContent.CONVEYOR_SUPPORT.get())
+                : super.getCloneItemStack(state, hit, world, pos, player);
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING);
+        builder.add(FACING, SUPPORTED);
     }
 
     @Nullable
@@ -178,7 +208,7 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
     @Override
     public BlockState playerWillDestroy(Level world, BlockPos pos, BlockState state, Player player) {
 
-        if (world.isClientSide) return super.playerWillDestroy(world, pos, state, player);
+        if (world.isClientSide || state.getValue(SUPPORTED)) return super.playerWillDestroy(world, pos, state, player);
 
         var chuteEntity = world.getBlockEntity(pos, BlockEntitiesContent.CHUTE_BLOCK.get());
         if (chuteEntity.isEmpty()) return super.playerWillDestroy(world, pos, state, player);
@@ -188,13 +218,27 @@ public class ChuteBlock extends DirectionalBlock implements EntityBlock {
         return super.playerWillDestroy(world, pos, state, player);
     }
 
+    @Override public boolean onDestroyedByPlayer(BlockState state, Level world, BlockPos pos, Player player,
+                                                  boolean harvest, net.minecraft.world.level.material.FluidState fluid) {
+        return state.getValue(SUPPORTED) ? SharedSupport.destroy(world, pos, state, player)
+                : super.onDestroyedByPlayer(state, world, pos, player, harvest, fluid);
+    }
+
+    @Override public void playerDestroy(Level world, Player player, BlockPos pos, BlockState state,
+                                        BlockEntity entity, ItemStack tool) {
+        if (state.getValue(SUPPORTED) && world.getBlockState(pos).is(this)) {
+            var support = pureneko.conveyor_belt_plus.registry.BlockContent.CONVEYOR_SUPPORT_BLOCK.get();
+            support.playerDestroy(world, player, pos, support.defaultBlockState(), null, tool);
+        } else super.playerDestroy(world, player, pos, state, entity, tool);
+    }
+
     @Override
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag options) {
         String summary = kind == ChuteKind.ITEM ? "chute" : kind == ChuteKind.FLUID ? "fluid_chute" : "universal_chute";
         tooltip.add(Component.translatable("tooltip.conveyor_belt_plus." + summary + ".summary").withStyle(ChatFormatting.GRAY));
         if (kind == ChuteKind.UNIVERSAL) tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.universal_chute.replace").withStyle(ChatFormatting.YELLOW));
         if (kind.supports(false)) tooltip.add(Component.translatable("block.conveyor_belt_plus.chute.capacity",
-                pureneko.conveyor_belt_plus.config.ConveyorConfig.chuteStacks(tier),
+                pureneko.conveyor_belt_plus.config.ConveyorConfig.chuteItems(tier),
                 pureneko.conveyor_belt_plus.config.ConveyorConfig.chuteFilters(tier)).withStyle(ChatFormatting.AQUA));
         if (kind.supports(true)) tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.fluid_chute.capacity",
                 pureneko.conveyor_belt_plus.config.ConveyorConfig.fluidAmount(tier),

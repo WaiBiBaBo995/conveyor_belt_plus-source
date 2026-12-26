@@ -9,7 +9,6 @@ import pureneko.conveyor_belt_plus.util.ExtractionSide;
 import pureneko.conveyor_belt_plus.util.ProgressAnimation;
 import pureneko.conveyor_belt_plus.util.RedstoneControl;
 import pureneko.conveyor_belt_plus.util.RedstoneControl.Mode;
-import pureneko.conveyor_belt_plus.util.SplitDistribution.Result;
 import com.electronwill.nightconfig.core.CommentedConfig;
 import java.io.StringWriter;
 import java.util.ArrayDeque;
@@ -32,9 +31,53 @@ public final class ConveyorRegressionTests {
         animation();
         transport();
         distribution();
+        cappedDistribution();
+        rates();
         rtsViewport();
         extractionSides();
         System.out.println("Conveyor Belt Plus: " + checks + " regression checks passed.");
+    }
+
+    private static void cappedDistribution() {
+        var random = new Random(39);
+        for (int n = 1; n <= 4; n++) for (int run = 0; run < 500; run++) {
+            int total = random.nextInt(1025);
+            int[] caps = random.ints(n, 0, 512).toArray();
+            var result = pureneko.conveyor_belt_plus.util.SplitDistribution.capped(total, caps, run);
+            int sent = java.util.Arrays.stream(result.counts()).sum();
+            check(sent == Math.min(total, java.util.Arrays.stream(caps).sum()), "capped distribution conserves");
+            int max = java.util.Arrays.stream(result.counts()).max().orElse(0);
+            for (int i = 0; i < n; i++) {
+                int actual = result.counts()[i];
+                check(actual >= 0 && actual <= caps[i] && (actual == caps[i] || max - actual <= 1),
+                        "saturation with equal remaining shares");
+            }
+        }
+    }
+
+    private static void rates() {
+        for (int rate : new int[]{0, 1, 2, 5, 7, 20, 64, 1000, 1048576}) {
+            var limit = new pureneko.conveyor_belt_plus.util.ItemRate();
+            limit.set(rate);
+            long sum = 0;
+            for (long tick = 1; tick <= 80; tick++) {
+                int permitted = limit.available(tick, false);
+                limit.consume(permitted);
+                sum += permitted;
+                check(limit.available(tick, false) == 0, "second offer same tick cannot double spend");
+                check(sum == tick * rate / 20, "smooth exact rate, including the first second");
+            }
+            var burst = new pureneko.conveyor_belt_plus.util.ItemRate();
+            burst.set(rate);
+            int[] sent = new int[20];
+            for (int tick = 0; tick < 103; tick++) {
+                int count = burst.available(tick, true);
+                if (tick % 7 != 2) count = 0;
+                burst.consume(count);
+                sent[tick % 20] = count;
+                check(java.util.Arrays.stream(sent).sum() <= rate, "blocked belt stays within sliding window");
+            }
+        }
     }
 
     private static void rtsViewport() {
@@ -94,13 +137,13 @@ public final class ConveyorRegressionTests {
         check(ConveyorConfig.chuteFilters(1) == 5, "ordinary chute has five rules");
         check(ConveyorConfig.chuteFilters(2) == 10, "advanced has ten rules");
         check(ConveyorConfig.chuteFilters(3) == 15, "ultimate has fifteen rules");
-        check(ConveyorConfig.chuteStacks(2) == 4 && ConveyorConfig.chuteStacks(3) == 8, "batch defaults");
+        for (int tier = 1; tier <= 3; tier++) check(ConveyorConfig.chuteItems(tier) == 64, "batch defaults");
         check(BeltTiers.speed(3) == 4 && BeltTiers.normalize(2) == 2, "existing tiers remain compatible");
         var properties = new Properties();
         properties.setProperty("belt.ultimate.speed", "12.5");
-        properties.setProperty("chute.ultimate.stacks", "32");
+        properties.setProperty("chute.ultimate.items", "32");
         ConfigTestSupport.apply(properties, ignored -> {});
-        check(BeltTiers.speed(3) == 12.5f && ConveyorConfig.chuteStacks(3) == 32, "custom configuration");
+        check(BeltTiers.speed(3) == 12.5f && ConveyorConfig.chuteItems(3) == 32, "custom configuration");
         properties.setProperty("belt.minimum_angle", "12.5");
         ConfigTestSupport.apply(properties, ignored -> {});
         check(ConveyorConfig.minimumBeltAngle() == 12.5, "custom minimum belt angle");
@@ -109,13 +152,13 @@ public final class ConveyorRegressionTests {
         check(ConveyorConfig.minimumBeltTurnRadius() == 3.5, "custom minimum belt turn radius");
         properties.setProperty("belt.ultimate.speed", "NaN");
         properties.setProperty("belt.advanced.speed", "-1");
-        properties.setProperty("chute.ultimate.stacks", "2147483647");
-        properties.setProperty("chute.advanced.stacks", "0");
+        properties.setProperty("chute.ultimate.items", "2147483647");
+        properties.setProperty("chute.advanced.items", "0");
         var warnings = new ArrayList<String>();
         ConfigTestSupport.apply(properties, warnings::add);
         check(warnings.size() == 4, "invalid settings are diagnosed");
-        check(BeltTiers.speed(3) == 4 && BeltTiers.speed(2) == .1f && ConveyorConfig.chuteStacks(2) == 1
-                && ConveyorConfig.chuteStacks(3) == 64, "native ranges clamp outliers; non-finite speed remains safe");
+        check(BeltTiers.speed(3) == 4 && BeltTiers.speed(2) == .1f && ConveyorConfig.chuteItems(2) == 1
+                && ConveyorConfig.chuteItems(3) == ConveyorConfig.MAX_BATCH_ITEMS, "native ranges clamp outliers; non-finite speed remains safe");
         var limits = new Properties();
         limits.setProperty("chute.standard.filters", "1");
         limits.setProperty("chute.advanced.filters", "54");
@@ -145,14 +188,14 @@ public final class ConveyorRegressionTests {
             ConveyorConfig.SPEC.correct(defaults);
             check(ConveyorConfig.SPEC.isCorrect(defaults), "native schema corrects missing values and comments");
             defaults.set("belt.ultimate.speed", 12.5);
-            defaults.set("chute.advanced.stacks", 7);
+            defaults.set("chute.advanced.items", 7);
             var writer = new java.io.StringWriter();
             new com.electronwill.nightconfig.toml.TomlWriter().write(defaults, writer);
             var restored = new com.electronwill.nightconfig.toml.TomlParser()
                     .parse(new java.io.StringReader(writer.toString()));
             check(ConveyorConfig.SPEC.isCorrect(restored), "native TOML roundtrip preserves schema");
             ConfigTestSupport.apply(restored);
-            check(ConveyorConfig.beltSpeed(3) == 12.5f && ConveyorConfig.chuteStacks(2) == 7,
+            check(ConveyorConfig.beltSpeed(3) == 12.5f && ConveyorConfig.chuteItems(2) == 7,
                     "native TOML preserves configured values");
             check(restored.getComment("splitter.buffer_items").contains("分流器")
                     && restored.getComment("splitter.buffer_items").contains("Splitter"), "native bilingual comments");

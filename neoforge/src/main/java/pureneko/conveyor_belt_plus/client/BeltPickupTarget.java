@@ -1,6 +1,9 @@
 package pureneko.conveyor_belt_plus.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.BlockHitResult;
+import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
+import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -12,10 +15,7 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import pureneko.conveyor_belt_plus.blocks.BeltPickup;
-import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
-import pureneko.conveyor_belt_plus.compat.rts.RtsClient.View;
 import pureneko.conveyor_belt_plus.network.PickupNetworking;
-import pureneko.conveyor_belt_plus.util.BeltHitPath.Hit;
 
 /** Constant-memory nearest-hit accumulator fed by the existing item-render loop. */
 public final class BeltPickupTarget {
@@ -125,8 +125,7 @@ public final class BeltPickupTarget {
     }
 
     public static void considerRoute(BlockEntity entity, Direction port, ChuteBlockEntity.BeltData data) {
-        if (eye == null || entity.getLevel() != frameWorld
-                || !pureneko.conveyor_belt_plus.blocks.BeltInsertion.validStack(heldForInsertion)) return;
+        if (eye == null || entity.getLevel() != frameWorld) return;
         var target = data.interactionPath().raycast(eye, end);
         if (target == null || eye.distanceToSqr(target.point()) >= insertionDistance) return;
         insertionDistance = eye.distanceToSqr(target.point());
@@ -135,11 +134,22 @@ public final class BeltPickupTarget {
         insertionHit = target.point();
     }
 
+    public static pureneko.conveyor_belt_plus.blocks.BeltLink.Key surface() {
+        var client = Minecraft.getInstance();
+        if (insertionOwner == null || frameWorld != client.level || remote || client.screen != null
+                || client.player == null || client.player.isSpectator() || !client.player.getAbilities().mayBuild
+                || System.nanoTime() - frameTime > 250_000_000L) return null;
+        return new pureneko.conveyor_belt_plus.blocks.BeltLink.Key(insertionOwner, insertionPort);
+    }
+
     public static void interact(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         if (!event.isUseItem() || client.level != frameWorld || client.player == null || remote
                 || client.screen != null || client.player.isSpectator()
                 || System.nanoTime() - frameTime > 250_000_000L) return;
+        // A stand's top sits inside the rendered belt. Let the stand receive
+        // the click so continuing a line cannot accidentally ship the new belt.
+        if (aimingAtStand(client)) return;
         // Sneak-upgrade wins over inserting a held belt item, even when it contains a connection draft.
         if (insertionOwner != null && client.player.isShiftKeyDown()
                 && client.player.getMainHandItem().getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem) {
@@ -164,13 +174,31 @@ public final class BeltPickupTarget {
 
     public record UpgradeTarget(BlockPos owner, Direction port, ChuteBlockEntity.BeltData data, int previous, int tier) {}
 
+    private static boolean aimingAtStand(Minecraft client) {
+        if (remote || !(client.hitResult instanceof BlockHitResult block) || block.getType() != HitResult.Type.BLOCK)
+            return false;
+        var held = client.player.getMainHandItem().getItem();
+        var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.at(client.level, block);
+        if (node instanceof ConveyorSupportBlockEntity)
+            return held instanceof pureneko.conveyor_belt_plus.items.BeltItem
+                    || held instanceof pureneko.conveyor_belt_plus.items.ChuteCopierItem
+                    || held instanceof net.minecraft.world.item.BlockItem item
+                    && item.getBlock() instanceof pureneko.conveyor_belt_plus.blocks.ChuteBlock;
+        return node instanceof ChuteBlockEntity chute && (held instanceof pureneko.conveyor_belt_plus.items.ChuteCopierItem
+                || held instanceof net.minecraft.world.item.BlockItem item
+                && (item.getBlock() instanceof pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlock
+                || item.getBlock() instanceof pureneko.conveyor_belt_plus.blocks.ChuteBlock)
+                || chute.support() != null && held instanceof pureneko.conveyor_belt_plus.items.BeltItem);
+    }
+
     public static UpgradeTarget currentUpgrade() {
         var client = Minecraft.getInstance();
         if (eye == null || insertionOwner == null || client.level != frameWorld || client.player == null
                 || !(remote ? net.minecraft.client.gui.screens.Screen.hasShiftDown() : client.player.isShiftKeyDown()) || !client.player.getAbilities().mayBuild || client.player.isSpectator()
                 || !remote && client.screen != null || System.nanoTime() - frameTime > 250_000_000L
-                || !(heldForInsertion.getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem belt)) return null;
-        var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.get(frameWorld, insertionOwner);
+                || !(heldForInsertion.getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem belt)
+                || aimingAtStand(client)) return null;
+        var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.route(frameWorld, insertionOwner, insertionPort);
         var access = node == null ? null : node.pickupAccess(insertionPort);
         return access != null && pureneko.conveyor_belt_plus.util.TierUpgrade.isUpgrade(access.tier(), belt.getBeltTier())
                 ? new UpgradeTarget(insertionOwner, insertionPort, access.data(), access.tier(), belt.getBeltTier()) : null;

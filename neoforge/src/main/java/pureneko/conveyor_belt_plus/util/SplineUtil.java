@@ -70,6 +70,40 @@ public final class SplineUtil {
                     segmentStarts, segmentEnds);
         }
 
+        /** Keep the same sampled polyline and arc-length table, including exact cut points. */
+        public ArcLengthPath slice(double from, double to) {
+            double start = length() * from, end = length() * to;
+            int first = 0, last = points.length;
+            while (first < points.length && distances[first] <= start) first++;
+            while (last > first && distances[last - 1] >= end) last--;
+            int n = last - first + 2;
+            Vec3[] samples = new Vec3[n];
+            double[] lengths = new double[n];
+            samples[0] = position(from);
+            samples[n - 1] = position(to);
+            lengths[n - 1] = end - start;
+            for (int i = first; i < last; i++) {
+                samples[1 + i - first] = points[i];
+                lengths[1 + i - first] = distances[i] - start;
+            }
+            return new ArcLengthPath(samples, lengths, new int[]{0}, new int[]{n - 1});
+        }
+
+        public double nearestProgress(Vec3 point) {
+            double best = Double.POSITIVE_INFINITY, progress = 0;
+            for (int i = 1; i < points.length; i++) {
+                var delta = points[i].subtract(points[i - 1]);
+                if (delta.lengthSqr() < 1e-12) continue;
+                double t = Math.clamp(point.subtract(points[i - 1]).dot(delta) / delta.lengthSqr(), 0, 1);
+                double dist = point.distanceToSqr(points[i - 1].lerp(points[i], t));
+                if (dist < best) {
+                    best = dist;
+                    progress = (distances[i - 1] + t * (distances[i] - distances[i - 1])) / length();
+                }
+            }
+            return progress;
+        }
+
         public double length() { return totalLength; }
 
         public Vec3 position(double progress) {

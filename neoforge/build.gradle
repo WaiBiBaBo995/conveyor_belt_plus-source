@@ -148,6 +148,37 @@ tasks.register('resourceIntegrityTest') {
 }
 tasks.named('check') { dependsOn 'resourceIntegrityTest' }
 
+// Disposable client fixture for the per-face menu, wheel and direct mining.
+if (providers.gradleProperty('lineClientSmoke').getOrElse('false').toBoolean()) {
+    sourceSets.test.java.srcDir 'src/lineClientTest/java'
+    loom.runs.client {
+        source sourceSets.test
+        runDir 'run-line-smoke'
+        property 'conveyor.mountFixture', providers.gradleProperty('lineMountSmoke').getOrElse('false')
+        property 'conveyor.legacyFixture', providers.gradleProperty('lineLegacyWorld').isPresent().toString()
+        mods { conveyor_belt_plus { sourceSet sourceSets.main; sourceSet sourceSets.test } }
+    }
+    tasks.named('runClient') {
+        dependsOn testClasses
+        def language = providers.gradleProperty('lineClientLanguage').getOrElse('zh_cn')
+        doFirst {
+            def source = file(providers.gradleProperty('lineLegacyWorld').getOrElse('build/run-gametest-conveyor-belt-plus/world'))
+            if (!new File(source, 'level.dat').isFile()) throw new GradleException('Run GameTest before lineClientSmoke.')
+            project.sync {
+                from source
+                into file('run-line-smoke/saves/LineSmoke')
+                exclude 'session.lock', 'playerdata/**'
+            }
+            file('run-line-smoke/options.txt').text = "lang:${language}\nguiScale:2\npauseOnLostFocus:false\nsoundCategory_master:0.0\ntutorialStep:none\nonboardAccessibility:false\n"
+            file('run-line-smoke/line-smoke-success.txt').text = ''
+        }
+        doLast {
+            if (!file('run-line-smoke/line-smoke-success.txt').text.contains('passed'))
+                throw new GradleException('Line client smoke did not finish.')
+        }
+    }
+}
+
 // Opt-in isolated renderer/interaction fixture for the vertical conveyor features.
 if (providers.gradleProperty('verticalClientSmoke').getOrElse('false').toBoolean()) {
     sourceSets.test.java.srcDir 'src/verticalClientTest/java'

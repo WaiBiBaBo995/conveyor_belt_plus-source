@@ -1,5 +1,17 @@
 # Changelog （English）
 
+## 3.9.0 — Section mining, interfaces and splitter valves (2026-12-22)
+
+- Add the pickaxe mining tag to all nine interface blocks, conveyor supports and splitters.
+- Preview belt, support and interface costs. Charge by total curved length, place supports at the configured interval and allow open ends to wait for a continuation. Keep the original cost on existing lines, upgrades and refunds.
+- Mine a belt using normal mining time and cracks. Ctrl crosses joins. Retain hardware, uncut sections and cargo, and reconnect the gap.
+- Scroll to turn the approach to a fixed endpoint. Show the 80% material hint above the hotbar.
+- Redraw supports with 12-pixel cradles and lift clamps. Mount an interface and a stand together in either order.
+- Migrate stack limits to items per batch, 64 by default. Combine identical components across slots and unload partial batches.
+- Craft an interface copier with copper, paper and redstone. Keep settings on the tool. Use a vanilla container layout for the splitter.
+- Configure each splitter face independently with an item switch, input/output rates and five item or tag whitelist/blacklist slots. Fluids retain their current behavior.
+- Add server-side rollback and permission checks, optional integration tests, localized controls and a real-client test for the complete interaction.
+
 ## 3.8.0 - Vertical lifting, universal interface replacement, and cargo silhouette outlines（2026-11-05）
 
 - Interfaces support all six faces. Straight vertical item/fluid lifts use moving smooth-stone slab carriers.
@@ -41,6 +53,18 @@
 - Expand GameTests for fluid capabilities, persistence, conservation, immutable components, tab security and optional RTS/Jade integration.
 
 # 更新日志 (中文)
+
+## 3.9.0 — 分段挖掘、接口与分流器阀门（2026-12-22）
+
+- 九种接口、传送带支架和分流器加入镐挖掘标签。
+- 预览带、支架和接口用量。默认每 16 格消耗一个传送带，沿全线自动放置支架。空地端点可停货和续接。旧线路、升级和回收都保留原用量。
+- 按原版挖掘进度和裂纹直接挖带面，按住 Ctrl 穿过续接点。保留支架、接口和未拆段，断口可重新连接。
+- 滚轮旋转固定末端的进入方向。材料提示缩至 80%，移到快捷栏上方。
+- 支架换用 12 像素净宽的动态托槽和竖直侧夹，与接口可按任意顺序同格安装，分别交互和拆卸。
+- 三档接口每批默认 64 件，自动备份并迁移旧组数配置。相同组件物品可跨槽提取，按接收容量分批入库。
+- 铜锭、纸和红石粉无序合成接口配置复制器。分流器改用原版容器界面。
+- 分流器四面可独立设置物品开关、收发上限和 5 格物品或标签黑白名单。流体保持原行为。
+- 增加服务端权限检查和失败回退，补充本地化、游戏内测试、兼容性测试和客户端操作测试。
 
 ## 3.8.0 — 垂直升降、通用接口替换和货物描边（2026-11-05）
 

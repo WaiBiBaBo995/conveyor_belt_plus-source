@@ -10,16 +10,28 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.fluids.FluidStack;
 import pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus;
 import pureneko.conveyor_belt_plus.client.screens.ChuteScreen;
-import pureneko.conveyor_belt_plus.client.screens.ChuteScreen.GhostTarget;
+import pureneko.conveyor_belt_plus.client.screens.SplitterScreen;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /** Loaded by JEI's discovery only; core screens and dedicated servers never reference JEI classes. */
 @JeiPlugin
 public final class ConveyorJeiPlugin implements IModPlugin {
     @Override public ResourceLocation getPluginUid() { return ConveyorBeltPlus.id("chute_ghost_filters"); }
     @Override public void registerGuiHandlers(IGuiHandlerRegistration registration) {
+        registration.addGhostIngredientHandler(SplitterScreen.class, new IGhostIngredientHandler<SplitterScreen>() {
+            @Override public <I> List<Target<I>> getTargetsTyped(SplitterScreen screen, ITypedIngredient<I> ingredient, boolean start) {
+                var stack = ingredient.getItemStack();
+                if (stack.isEmpty()) return List.of();
+                var targets = new ArrayList<Target<I>>();
+                for (var marker : screen.ghostTargets()) targets.add(new Target<>() {
+                    @Override public Rect2i getArea() { return marker.area(); }
+                    @Override public void accept(I ignored) { screen.acceptGhost(marker.slot(), stack.get()); }
+                });
+                return targets;
+            }
+            @Override public void onComplete() {}
+        });
         registration.addGuiContainerHandler(ChuteScreen.class, new mezz.jei.api.gui.handlers.IGuiContainerHandler<ChuteScreen>() {
             @Override public List<Rect2i> getGuiExtraAreas(ChuteScreen screen) { return screen.extraAreas(); }
         });

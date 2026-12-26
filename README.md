@@ -1,6 +1,6 @@
 # Conveyor Belt Plus （English）
 
-Conveyor Belt Plus 3.8.0 provides Minecraft 1.21.1 / NeoForge / Java 21, based on SimpleBelts. The independent Minecraft 1.20.1 / Forge / Java 17 port is maintained in the sibling `1.20.1forge` project. Mod ID: `conveyor_belt_plus`. Java package: `pureneko.conveyor_belt_plus`. Main class: `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
+Conveyor Belt Plus 3.9.0 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
 
 JEI, Jade and RTS Building are optional. Replace the previous jar rather than installing two versions together, and back up existing worlds before upgrading.
 
@@ -11,11 +11,46 @@ Conveyor Belt Plus contains adapted code and behavior derived from [SimpleBelts]
 The upstream CC BY 4.0 license includes its warranty disclaimer. Project-original material remains available under the MIT License in `LICENSE`; the attribution and license terms above continue to apply to the adapted SimpleBelts material.
 
 
+## Building and removing lines in 3.9.0
+
+Install the same jar on the server and all clients. Hold a belt and right-click the start, then the destination. Aim at an inventory or tank face to attach an interface, including the top and bottom for straight lifts. An existing interface or splitter port needs no additional interface. Click ordinary terrain to place a support in the adjacent space. Both open ends need their own support.
+
+- Right-click a support while drawing to add a guide. Sneak and right-click it to finish there. Start a new run from a waiting end to continue it. Cargo waits on the incoming belt until the continuation has room.
+- Sneak and right-click air to discard the draft. The preview shows costs, new support positions and blocked positions. A shortage, obstruction or denied placement cancels construction and keeps the draft for retry.
+- The server setting `belt.max_span` defaults to 16. New lines cost one belt per started span of the total path, measured between block centers along the curve. Turns, slopes and vertical lifts count. Guides do not round up individual sections. A support is placed at each complete span before the destination, counting from the start. A support already at that position is reused.
+- Setting `max_span = 0` under `[belt]` disables automatic intermediate supports and restores one belt per run. Free ends still need stands. Existing lines retain their original cost for upgrades and refunds. Older lines cost one belt. Mining an intermediate support leaves the line running.
+
+| Run at the default span | Belts | New supports |
+| --- | ---: | ---: |
+| 12 blocks, a turn on an existing guide | 1 | 0 |
+| 16 blocks, two equipment ports | 1 | 0 |
+| 17 or 32 blocks, two equipment ports | 2 | 1 at block 16 |
+| 32 blocks, one open end | 2 | 2 |
+| 32 blocks, two open ends | 2 | 3 |
+
+The table excludes interfaces. A device needs one if its port has no interface yet.
+
+After selecting a start, scroll up or down to turn the approach 90° clockwise or counterclockwise. The destination stays in place. Shift-scroll changes the hotbar slot. Material counts are shown just above the hotbar.
+
+Hold attack on the belt to mine a section. Automatic supports, guides that replace a charged support and joins stop the cut. A bend alone does not. Ctrl + attack crosses joins and stops at equipment, splitters and free ends. Release or look away to cancel. Belts and cargo drop at the hit, with only cargo in creative. The stands and interfaces stay. To repair a gap, right-click the upstream support with a belt, then sneak and right-click the downstream support. All nine interfaces, the support and the splitter use the `minecraft:mineable/pickaxe` tag.
+
+Place a support and an interface in the same cell in either order. Aim at the part to interact or mine it. An idle interface can unload a waiting end. A through route keeps running independently.
+
+Craft the interface copier from one copper ingot, one redstone dust and one paper in any order. Sneak-use on an interface to copy, use to paste, or sneak-use in air to clear. It copies compatible settings and rejects oversized rule sets without changing the target.
+
+## Splitter item valves
+
+Right-click with an empty main hand. Select a compass face and set its item switch, input and output rates in items per second. Leave a field blank for unlimited flow, enter `0` to close that direction, or set a positive cap. Enter applies the rate. Each face remembers its settings even when disconnected.
+
+Each face has five non-consuming whitelist or blacklist slots. Left-click with a carried item or drag one from JEI. Select a slot, type an item tag such as `minecraft:logs` and press Enter or **+**. Right-click a slot to clear it. An empty filter allows all items in either mode.
+
+Only connected belts transfer items. A rejected packet waits at the belt end. The splitter keeps one item type at a time and waits when every exit is blocked. Eligible exits share batches, with surplus going to exits that still have capacity. A batch of 20 splits into 2 and 18 when one output allows 2 and the other is unlimited. A steady input at 5 items/s receives one item every four game ticks at 20 TPS. Belt spacing may combine output into small batches. Fluids ignore these item settings.
+
 ## Features
 
-- Interfaces attach to top/bottom container faces as well as sides. Top/bottom clicks default to horizontal; hold sneak for vertical placement, both with an interface item and automatic belt endpoints. Connect aligned UP/DOWN interfaces for a straight lift; each item/fluid batch rides a horizontal smooth-stone carrier. Use two interfaces on a shared chest/tank to change between horizontal and vertical routes.
+- Interfaces attach to top/bottom container faces as well as sides. When placing the interface item directly, hold sneak to select a vertical face. Automatic belt endpoints follow the clicked device face. Connect aligned UP/DOWN interfaces for a straight lift; each item/fluid batch rides a horizontal smooth-stone carrier. Use two interfaces on a shared chest/tank to change between horizontal and vertical routes.
 - Same/higher-tier universal interfaces replace item/fluid interfaces in place using sneak + right-click. Existing settings and connections remain; the newly supported domain uses normal defaults.
-- Sneak + right-click the belt surface with a higher-tier belt upgrades the whole route, with a flashing new-tier projection. One belt is consumed and the old tier is refunded in survival; unfinished connection drafts remain available.
+- Sneak + right-click the belt surface with a higher-tier belt upgrades the whole route, with a flashing new-tier projection. Survival upgrades exchange the original number of belts for the same number at the new tier. Unfinished connection drafts remain available.
 - Aimed cargo that fits your inventory/held fluid container shows a white silhouette outline. Terrain occludes it; ordinary server permission and visibility checks still apply.
 - Ordinary interface routes send continuous-motion snapshots at 10 Hz; loading, unloading and movement start/stop remain immediate. Construction previews and baked-model queries are cached.
 
@@ -28,7 +63,7 @@ The upstream CC BY 4.0 license includes its warranty disclaimer. Project-origina
 - Per-route animation that stops when transport stops; conveyor-shaped placement previews.
 - Automatic chute installation using the offhand first, then inventory order, with shortage and sharp-turn checks.
 - A four-sided splitter with a configurable 512-item buffer that divides batches evenly between available outputs, automatically skipping blocked entrances; oversized incoming batches enter in bounded parts.
-- Three item-interface tiers, with default rule limits of 5/10/15 and batch limits of 1/4/8 stacks.
+- Three item-interface tiers, with default rule limits of 5/10/15 and a default batch limit of 64 individual items per tier.
 - Optional per-chute extraction-side multi-selection in a gear/side-panel UI: query selected faces of the same attached container in round-robin order while obeying sided permissions, filters, redstone and one-batch limits. Defaults to the attached face; insertion is unchanged. Settings persist through saves and upgrades.
 - Five per-chute redstone modes: always, no signal, with signal, never, or rising-edge pulse. State survives save/load and upgrades.
 - Non-consuming item/JEI markers, exact editable component rules, item tags and blacklist/whitelist modes.
@@ -47,15 +82,15 @@ The upstream CC BY 4.0 license includes its warranty disclaimer. Project-origina
 
 ## Configuration
 
-All settings now use a native NeoForge `ModConfigSpec`, registered as `SERVER` config with the existing filename `conveyor_belt_plus.toml`. NeoForge handles loading, validation, saving, file watching and initial server-to-client synchronization. There is no parallel runtime TOML parser or custom settings cache.
+All settings now use a native NeoForge `ModConfigSpec`, registered as `SERVER` config with the existing filename `conveyor_belt_plus.toml`. NeoForge handles loading, validation, saving, file watching and initial server-to-client synchronization. Legacy stack keys are read during migration only.
 
-The global file remains `config/conveyor_belt_plus.toml`. NeoForge also supports per-world overrides with the same filename in a world's `serverconfig` directory. Existing TOML keys/values are reused; NeoForge may refresh comments, add defaults or correct values and make its standard backups. The supplied 3.6.0 source no longer includes the legacy `.properties` importer: users of that old format must transfer values to TOML manually (existing TOML files need no migration).
+The global file remains `config/conveyor_belt_plus.toml`. NeoForge also supports per-world overrides with the same filename in a world's `serverconfig` directory. Existing TOML keys/values are reused; NeoForge may refresh comments, add defaults or correct values and make its standard backups. The supplied 3.6.0 source no longer includes the legacy `.properties` importer: users of that old format must transfer values to TOML manually .
 
 The built-in configuration screen is registered: Mods → Conveyor Belt Plus → Config. SERVER options can be edited while playing a local world, not when connected to someone else's server. File/GUI updates use the native lifecycle. Reopen any chute menu whose rule capacity changed; reconnect remote clients if necessary to refresh displayed settings.
 
 `splitter.buffer_items` still defaults to 512 individual items (range 1..1048576); reducing capacity never deletes existing contents.
 
-Limits remain: belt speeds 0.1..64 blocks/s, chute batches 1..64 stacks, total filter rules 1..54. Rules beyond a reduced capacity remain saved but inactive.
+Belt speeds range from 0.1 to 64 blocks/s. Set chute.<tier>.items to 1..4096 and filters to 1..54. Existing items values take priority. The old stacks defaults 1/4/8 become 64 for each tier. Other old counts are multiplied by 64 once, after a backup. Matching components can be combined across slots. Receivers accept partial batches. Rules beyond a reduced capacity remain saved but inactive.
 
 `belt.minimum_angle` and `belt.minimum_turn_radius` are reset at each explicitly selected conveyor support, so every endpoint-to-support section is checked independently. A value of `0` disables that individual limit; basic path geometry and endpoint direction checks remain active.
 
@@ -92,6 +127,8 @@ Include the optional integrations (RTS 1.1.7 itself requires NeoForge 21.1.221 o
 
 The same properties on `:neoforge:runGameTest` additionally enable the real-RTS integration tests in `neoforge/src/compatTest/java` and the Jade text/snapshot tests in `neoforge/src/jadeTest/java`. Quote dotted property values in PowerShell.
 
+After `:neoforge:runGameTest`, use `:neoforge:runClient -PlineClientSmoke=true` to exercise construction, the splitter menu and removal in a disposable copy of the test world. Screenshots are saved in `neoforge/run-line-smoke/screenshots/zh_cn`. Add `-PlineClientLanguage=en_us` for English.
+
 Add `-PsmokeRun=true` for a separate startup-test directory. Tests use `neoforge/build/run-gametest-conveyor-belt-plus` and never open the normal development world's save files. GameTest classes/resources are not included in the release jar.
 
 Create a complete source distribution, including the Gradle wrapper, resources, tests and documentation:
@@ -100,7 +137,7 @@ Create a complete source distribution, including the Gradle wrapper, resources, 
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-This runs all checks and writes `build/distributions/conveyor_belt_plus-3.8.0-source.zip`.
+This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.0-source.zip`.
 On Linux/macOS use `./gradlew` in place of `.\gradlew.bat`. Extract the archive, enter its root
 directory and run the same build command. Java 21 and internet access to download Gradle and
 dependencies are required on a new machine. Build caches, local worlds, IDE settings, reference
@@ -111,7 +148,7 @@ Earlier notes describe those releases; current loader requirements and config fo
 
 # Conveyor Belt Plus （中文）
 
-Conveyor Belt Plus 3.7.0 提供 Minecraft 1.21.1 / NeoForge / Java 21 支持，基于 SimpleBelts。独立的 Minecraft 1.20.1 / Forge / Java 17 移植版维护在同级 `1.20.1forge` 项目中。模组 ID：`conveyor_belt_plus`。Java 包：`pureneko.conveyor_belt_plus`。主类：`pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
+Conveyor Belt Plus 3.9.0 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
 
 JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同时安装两个版本，并在升级前备份现有世界。
 
@@ -120,6 +157,41 @@ JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同
 Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/SimpleBelts) 的代码和行为实现，原作者/维护者为 [Rearth](https://github.com/Rearth)。上游内容采用 [Creative Commons Attribution 4.0 International（CC BY 4.0）许可证](https://github.com/Rearth/SimpleBelts/blob/master/LICENSE)。本项目是独立的移植和扩展：相关内容已针对支持的 Minecraft/NeoForge 版本、包结构和功能进行修改，并由 Conveyor Belt Plus 贡献者加入了额外修复和功能；这不表示 Rearth 对本项目的背书。
 
 上游 CC BY 4.0 许可证包含其“按现状提供”的免责声明。项目原创内容继续按照本项目 `LICENSE` 中的 MIT 许可证提供；上述署名和许可证条款仍适用于改编自 SimpleBelts 的内容。
+
+## 3.9.0 铺设与回收
+
+客户端和服务端使用同一版本。手持传送带，依次右键起点和终点。点击容器、储罐或机器的可连接面会自动安装接口。直接点击设备顶面、底面可连接上下对齐的垂直带。已有接口和分流器端口无需再装接口。点击普通方块会在所点面的相邻位置放置支架，空地起点和终点都要用支架。
+
+- 拉线途中右键已有支架可添加转向点，潜行右键支架可在此结束。再从末端支架起步即可续接。没有后续线路或后续线路已满时，货物停在带尾等待。
+- 潜行右键空气可重置选点。预览会标出材料数量、支架位置和障碍。缺料、位置被占用或放置被拒绝时，整次取消并保留选点，可直接重试。
+- 服务端的 `belt.max_span` 默认为 16。按整条曲线的方块中心间长度除以上限，向上取整计算传送带数量。弯道、坡道和垂直段都计入总长，手选转向点不会导致分段取整。从起点开始，每满 16 格且尚未到终点时放置一个支架。该格已有支架就直接复用。
+- 在 `[belt]` 下设 `max_span = 0` 可关闭长度限制，每条线路只消耗一个传送带，空地端仍需支架。改配置不会追收旧线路材料。升级、拆除都按原用量计算，旧版线路按一个带处理。建好后单独挖掉中间支架，传送带仍可运行。
+
+| 默认上限下的线路 | 传送带 | 新支架 |
+| --- | ---: | ---: |
+| 全长 12 格，经已有支架转弯，两端接设备 | 1 | 0 |
+| 16 格，两端接设备 | 1 | 0 |
+| 17 格或 32 格，两端接设备 | 2 | 1，放在第 16 格 |
+| 32 格，一端接设备，一端为空地 | 2 | 2 |
+| 32 格，两端均为空地 | 2 | 3 |
+
+表中未计入接口。设备端尚无接口时，每端另需一个接口。
+
+选择起点后，滚轮上滑顺时针旋转末端进入方向，下滑逆时针旋转，每次 90°。末端位置和设备贴附面固定。Shift 加滚轮切换快捷栏。快捷栏上方显示建造用量。
+
+长按左键挖带面，松开或移开准星即可取消。普通挖掘止于计费支架和续接点，跳过只用于转弯的支架。按住 Ctrl 可以穿过续接点，到设备、分流器或线路末端停止。传送带和在途货物在挖掘处掉落，创造模式只掉货物。接口和支架保留。修复时手持传送带右键上游断口支架，再潜行右键下游断口支架。九种接口、支架和分流器均有 `minecraft:mineable/pickaxe` 标签。
+
+同一格内可以按任意顺序放置接口和支架，瞄准对应部件交互或单拆。末端停货可加装接口接入相邻设备，已贯通线路独立运行。
+
+铜锭、红石粉和纸各一个无序合成接口配置复制器。潜行右键接口复制，右键目标粘贴，潜行右键空气清空。只写入兼容设置，过滤格不足时整次拒绝。
+
+## 分流器物品阀门
+
+主手空手右键分流器，默认选中点击的水平面。东、南、西、北四面各自保存物品开关、输入上限、输出上限及过滤规则。速率按件/秒计算，留空表示不限速，`0` 表示关闭该方向。输入数值后按回车生效，断开传送带仍保留设置。
+
+每面有 5 个不消耗物品的过滤格。拿起物品左击格子，或从 JEI 拖入物品。选中格子后还可输入 `minecraft:logs` 等物品标签，按回车或 **+** 应用。右键格子清除规则。未设过滤规则时两种模式都放行。
+
+阀门只作用于连接的传送带，不会主动抽取相邻箱子。入口拒收时，货物停在带尾。分流器仍然只缓存一种物品，所有出口都堵住时保留缓存等待，其他物品也可能排队。能放行的出口均分货物，超出额度的部分转给仍有余量的出口。一次收到 20 件，A 限 2 件/秒、B 不限速且两边都有空间时，分别发出 2 件和 18 件。入口设为 5 件/秒且持续有货时，每 4 个游戏刻接收 1 件。出口受带面间距影响可合并小批次。流体不受物品阀门影响。
 
 ## 特性
 
@@ -132,7 +204,7 @@ Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/Simpl
 - 每条路线独立动画，运输停止时动画停止；传送带形状的放置预览。
 - 自动安装滑槽，优先使用副手，然后按物品栏顺序，并检查短缺和急转弯。
 - 四面分流器，具有可配置的 512 物品缓冲，将批次平均分配到可用输出，自动跳过被阻塞的入口；超大传入批次以有界部分进入。
-- 三个物品接口等级，默认规则限制为 5/10/15，批次限制为 1/4/8 堆叠。
+- 三个物品接口等级，默认规则限制为 5/10/15，每级每批默认 64 件。
 - 可选的每个滑槽抽取侧多选，位于齿轮/侧面板 UI 中：以轮询顺序查询同一连接容器的选定面，同时遵守分面权限、过滤器、红石和一批限制。默认为连接面；插入不变。设置通过存档和升级持久化。
 - 五种每个滑槽的红石模式：始终、无信号、有信号、从不或上升沿脉冲。状态在保存/加载和升级后保留。
 - 非消耗性物品/JEI 标记、精确可编辑组件规则、物品标签和黑名单/白名单模式。
@@ -151,15 +223,15 @@ Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/Simpl
 
 ## 配置
 
-所有设置现在使用原生 NeoForge `ModConfigSpec`，注册为 `SERVER` 配置，使用现有文件名 `conveyor_belt_plus.toml`。NeoForge 处理加载、验证、保存、文件监视和初始服务器到客户端同步。没有并行的运行时 TOML 解析器或自定义设置缓存。
+所有设置现在使用原生 NeoForge `ModConfigSpec`，注册为 `SERVER` 配置，使用现有文件名 `conveyor_belt_plus.toml`。NeoForge 处理加载、验证、保存、文件监视和初始服务器到客户端同步。仅迁移时另外读取旧组数键。
 
-全局文件仍为 `config/conveyor_belt_plus.toml`。NeoForge 还支持世界 `serverconfig` 目录中同名文件的每世界覆盖。现有 TOML 键/值会被复用；NeoForge 可能会刷新注释、添加默认值或修正值，并创建其标准备份。提供的 3.6.0 源码不再包含旧版 `.properties` 导入器：使用该旧格式的用户必须手动将值转移到 TOML（现有 TOML 文件无需迁移）。
+全局文件仍为 `config/conveyor_belt_plus.toml`。NeoForge 还支持世界 `serverconfig` 目录中同名文件的每世界覆盖。现有 TOML 键/值会被复用；NeoForge 可能会刷新注释、添加默认值或修正值，并创建其标准备份。提供的 3.6.0 源码不再包含旧版 `.properties` 导入器：使用该旧格式的用户必须手动将值转移到 TOML。
 
 内置配置屏幕已注册：模组 → Conveyor Belt Plus → 配置。SERVER 选项可以在游玩本地世界时编辑，连接到他人服务器时不能编辑。文件/GUI 更新使用原生生命周期。重新打开任何规则容量已更改的滑槽菜单；如有必要，重新连接远程客户端以刷新显示的设置。
 
 `splitter.buffer_items` 仍默认为 512 个单个物品（范围 1..1048576）；减少容量绝不会删除现有内容。
 
-限制保持不变：传送带速度 0.1..64 方块/秒，滑槽批次 1..64 堆叠，总过滤规则 1..54。超出减少后容量的规则仍会保存但处于非活动状态。
+传送带速度为 0.1～64 格/秒，各接口每批 1～4096 件，过滤格 1～54 个。优先使用 chute.<等级>.items。迁移时备份原文件，旧 stacks 默认值 1/4/8 均改为 64 件，其余旧值只换算一次，乘以 64。同种且组件相同的物品可跨槽合并，接收端按容量分批入库。超出减少后容量的规则仍会保存但处于非活动状态。
 
 `belt.minimum_angle` 与 `belt.minimum_turn_radius` 会在每个手动选择的传送带支架处重新计算，因此各端点到支架之间的区段分别判断。单项设为 `0` 可关闭对应限制，但基础路径几何和端点方向检查仍然生效。
 
@@ -197,6 +269,8 @@ Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/Simpl
 
 `:neoforge:runGameTest` 上的相同属性还会启用 `neoforge/src/compatTest/java` 中的真实 RTS 集成测试和 `neoforge/src/jadeTest/java` 中的 Jade 文本/快照测试。在 PowerShell 中为带点的属性值加引号。
 
+运行 `:neoforge:runGameTest` 后，执行 `:neoforge:runClient -PlineClientSmoke=true` 可在测试世界副本中自动验证铺设、阀门和拆除。中文截图位于 `neoforge/run-line-smoke/screenshots/zh_cn`。添加 `-PlineClientLanguage=en_us` 可测试英文界面。
+
 添加 `-PsmokeRun=true` 以使用单独的启动测试目录。测试使用 `neoforge/build/run-gametest-conveyor-belt-plus`，并且绝不打开正常开发世界的存档文件。GameTest 类/资源不包含在发布 jar 中。
 
 创建完整的源码分发，包括 Gradle wrapper、资源、测试和文档：
@@ -205,7 +279,7 @@ Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/Simpl
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.8.0-source.zip`。
+这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.0-source.zip`。
 在 Linux/macOS 上使用 `./gradlew` 代替 `.\gradlew.bat`。解压归档，进入其根目录并运行相同的构建命令。在新机器上需要 Java 21 和互联网访问以下载 Gradle 和依赖。构建缓存、本地世界、IDE 设置、参考图像、之前的归档和迁移备份会被排除。`clean` 删除生成的构建输出，包括源码分发。
 
 早期说明描述了那些版本；当前加载器要求和配置格式以上文为准。

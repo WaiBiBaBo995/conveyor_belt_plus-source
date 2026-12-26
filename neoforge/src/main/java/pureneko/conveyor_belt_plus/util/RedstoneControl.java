@@ -16,6 +16,9 @@ public final class RedstoneControl {
     public boolean powered() { return powered; }
     public boolean pending() { return pending; }
 
+    /** A tool paste leaves the receiver's local signal, edge baseline and pending pulse untouched. */
+    public void copyMode(Mode mode) { this.mode = mode; }
+
     /** A mode switch establishes a baseline; switching while powered is not a new pulse. */
     public void setMode(Mode mode, boolean power) {
         this.mode = mode;
@@ -28,7 +31,7 @@ public final class RedstoneControl {
     public void restore(Mode mode, boolean power, boolean pulse) {
         this.mode = mode;
         powered = power;
-        pending = mode == Mode.PULSE && pulse;
+        pending = pulse;
         initialized = false;
     }
 

@@ -25,6 +25,9 @@ public final class ConveyorBeltPlus {
         ScreenContent.MENUS.register(modBus);
         modBus.addListener(EventPriority.LOWEST, LegacyRegistryAliases::register);
         modBus.addListener(FilterNetworking::register);
+        modBus.addListener(pureneko.conveyor_belt_plus.network.SplitterNetworking::register);
+        modBus.addListener(pureneko.conveyor_belt_plus.network.BeltTurn::register);
+        modBus.addListener(pureneko.conveyor_belt_plus.network.MiningNetworking::register);
         modBus.addListener((net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent event) ->
                 event.registerItem(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.ITEM,
                         (stack, context) -> pureneko.conveyor_belt_plus.neoforge.ConveyorFluidApi.packetHandler(stack), ItemContent.FLUID_PACKET.get()));

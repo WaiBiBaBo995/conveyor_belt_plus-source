@@ -7,16 +7,14 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.fluids.FluidStack;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlock;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
 import pureneko.conveyor_belt_plus.blocks.ConveyorSplitterBlock;
+import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlock;
 import pureneko.conveyor_belt_plus.blocks.ConveyorSplitterBlockEntity;
 import pureneko.conveyor_belt_plus.client.BeltPickupTarget;
-import pureneko.conveyor_belt_plus.client.BeltPickupTarget.Target;
-import pureneko.conveyor_belt_plus.filter.FilterRule;
 import snownee.jade.api.*;
 import snownee.jade.api.config.IPluginConfig;
 import snownee.jade.api.ui.IElementHelper;
@@ -32,6 +30,7 @@ public final class ConveyorJadeClient {
         registration.markAsClientFeature(ChuteRedstoneProvider.INSTANCE.getUid());
         registration.registerBlockComponent(Contents.BELT_ITEM, ChuteBlock.class);
         registration.registerBlockComponent(Contents.BELT_ITEM, ConveyorSplitterBlock.class);
+        registration.registerBlockComponent(Contents.BELT_ITEM, ConveyorSupportBlock.class);
         for (var provider : Contents.values()) registration.markAsClientFeature(provider.getUid());
         // RTS uses 1000; use a distinct later priority, independent of plugin load order.
         registration.addRayTraceCallback(1001, (hit, accessor, original) -> {
@@ -42,7 +41,8 @@ public final class ConveyorJadeClient {
             var client = Minecraft.getInstance();
             if (target == null || client.level == null || client.player == null) return accessor;
             var state = client.level.getBlockState(target.owner());
-            if (!(state.getBlock() instanceof ChuteBlock) && !(state.getBlock() instanceof ConveyorSplitterBlock)) return accessor;
+            if (!(state.getBlock() instanceof ChuteBlock) && !(state.getBlock() instanceof ConveyorSplitterBlock)
+                    && !(state.getBlock() instanceof ConveyorSupportBlock)) return accessor;
             return registration.blockAccessor().level(client.level).player(client.player)
                     .serverData(new net.minecraft.nbt.CompoundTag())
                     .blockState(state).blockEntity(() -> null)

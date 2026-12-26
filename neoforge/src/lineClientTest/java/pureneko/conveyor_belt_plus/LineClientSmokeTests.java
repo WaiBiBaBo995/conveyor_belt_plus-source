@@ -1,0 +1,461 @@
+package pureneko.conveyor_belt_plus;
+
+import java.nio.file.Files;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered;
+import net.neoforged.neoforge.common.NeoForge;
+import org.lwjgl.glfw.GLFW;
+import pureneko.conveyor_belt_plus.blocks.*;
+import pureneko.conveyor_belt_plus.client.BeltPickupTarget;
+import pureneko.conveyor_belt_plus.client.renderers.BeltOutlineRenderer;
+import pureneko.conveyor_belt_plus.client.screens.SplitterScreen;
+import pureneko.conveyor_belt_plus.registry.*;
+import static net.minecraft.core.Direction.*;
+
+/** An isolated real-client fixture. Synthetic events stay inside this test client. */
+@EventBusSubscriber(modid = ConveyorBeltPlus.MOD_ID, value = Dist.CLIENT)
+public final class LineClientSmokeTests {
+    private static final BlockPos SPLIT = new BlockPos(8, 120, 0);
+    private static final BlockPos SOURCE = SPLIT.west(32);
+    private static final BlockPos STAND = SPLIT.west(4);
+    private static int phase, ticks;
+    private static volatile boolean ready;
+    private static volatile Throwable failure;
+
+    private static void advance() { phase++; ticks = 0; }
+    private static void check(boolean success, String message) { if (!success) throw new AssertionError(message); }
+
+    private static BlockHitResult hit(BlockPos pos, Direction face) {
+        return new BlockHitResult(pos.getCenter().add(Vec3.atLowerCornerOf(face.getNormal()).scale(.5)), face, pos, false);
+    }
+
+    private static void setup(ServerPlayer player) {
+        var world = player.serverLevel();
+        world.setDayTime(6000);
+        world.setWeatherParameters(3000, 0, false, false);
+        player.setGameMode(GameType.SURVIVAL);
+        player.getInventory().clearContent();
+        for (int x = -30; x <= 22; x++) for (int z = -7; z <= 9; z++) {
+            var floor = new BlockPos(x, 119, z);
+            world.setBlockAndUpdate(floor, (z == -2 || z == 2 ? Blocks.POLISHED_DEEPSLATE
+                    : (x & 3) == 0 ? Blocks.STONE_BRICKS : Blocks.SMOOTH_STONE).defaultBlockState());
+        }
+        world.setBlockAndUpdate(SOURCE.west(), Blocks.BARREL.defaultBlockState());
+        world.setBlockAndUpdate(SPLIT, BlockContent.SPLITTER.get().defaultBlockState());
+        var splitter = (ConveyorSplitterBlockEntity) world.getBlockEntity(SPLIT);
+        var end = SPLIT.east(6);
+        world.setBlockAndUpdate(end.east(), Blocks.BARREL.defaultBlockState());
+        world.setBlockAndUpdate(end, BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(ChuteBlock.FACING, WEST));
+        check(splitter.connectOutgoing(EAST, end, WEST, List.of(), 2), "east belt");
+        ((ChuteBlockEntity) world.getBlockEntity(end)).connectIncoming(WEST, SPLIT);
+        splitter.configure(WEST, false, -1, -1, false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.BELT.get(), 2));
+        player.getInventory().setItem(11, new ItemStack(ItemContent.CHUTE.get()));
+        player.getInventory().setItem(12, new ItemStack(ItemContent.CONVEYOR_SUPPORT.get()));
+        check(player.gameMode.useItemOn(player, world, player.getMainHandItem(), InteractionHand.MAIN_HAND,
+                hit(SOURCE.west(), EAST)).consumesAction(), "use barrel with belt");
+        check(player.getMainHandItem().has(ComponentContent.BELT_START.get()) && player.containerMenu == player.inventoryMenu,
+                "belt selection takes precedence over the barrel menu");
+        player.teleportTo(world, 5.5, 120, 1.4, -106.70f, 19.7f);
+    }
+
+    private static void loadCargo(ServerPlayer player) {
+        var world = player.serverLevel();
+        var source = (ChuteBlockEntity) world.getBlockEntity(SOURCE);
+        check(source != null && source.link(EAST).mounts().units() == 2 && player.getMainHandItem().isEmpty()
+                && world.getBlockEntity(SOURCE.east(16)) instanceof ConveyorSupportBlockEntity, "32-block layout");
+        source.pickupAccess(EAST).items().add(new ChuteBlockEntity.BeltItem(.85f, 301, new ItemStack(Items.IRON_INGOT, 48)));
+        source.setChanged();
+        world.getChunkSource().blockChanged(SOURCE);
+        player.getInventory().setItem(15, new ItemStack(Items.IRON_INGOT, 12));
+        player.getInventory().setItem(16, new ItemStack(Items.COPPER_INGOT, 6));
+        player.getInventory().setItem(17, new ItemStack(Items.GOLD_INGOT, 18));
+        player.teleportTo(world, -7.5, 120, 3.5, 180, 23);
+    }
+
+    private static void server(Minecraft client, java.util.function.Consumer<ServerPlayer> action) {
+        var game = client.getSingleplayerServer();
+        var uuid = client.player.getUUID();
+        ready = false;
+        game.execute(() -> {
+            try { action.accept(game.getPlayerList().getPlayer(uuid)); }
+            catch (Throwable error) { failure = error; }
+            ready = true;
+        });
+    }
+
+    private static void waitingEnd(ServerPlayer player) {
+        var world = player.serverLevel();
+        var a = STAND.west(4);
+        world.setBlockAndUpdate(a, BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(ChuteBlock.FACING, EAST));
+        world.setBlockAndUpdate(STAND, pureneko.conveyor_belt_plus.util.BeltLayout.support(EAST));
+        var source = (ChuteBlockEntity) world.getBlockEntity(a);
+        check(source.connectOutgoing(EAST, STAND, WEST, List.of(), 1), "seed open end");
+        ((ConveyorSupportBlockEntity) world.getBlockEntity(STAND)).connectIncoming(WEST, a);
+        source.pickupAccess(EAST).items().add(new ChuteBlockEntity.BeltItem(1f, 310, new ItemStack(Items.DIAMOND, 7)));
+        source.setChanged();
+        world.getChunkSource().blockChanged(a);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.BELT.get()));
+        player.teleportTo(world, 4.5, 120, 3.5, 180, 24.5f);
+    }
+
+    private static void shot(Minecraft client, String name) throws java.io.IOException {
+        var folder = client.gameDirectory.toPath().resolve("screenshots/" + client.options.languageCode);
+        Files.createDirectories(folder);
+        try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+            image.writeToFile(folder.resolve(name + ".png"));
+        }
+    }
+
+    private static void click(SplitterScreen screen, int x, int y) {
+        x += screen.getGuiLeft();
+        y += screen.getGuiTop();
+        screen.mouseClicked(x, y, 0);
+        screen.mouseReleased(x, y, 0);
+    }
+
+    private static void attack(Minecraft client) {
+        client.options.keyAttack.setDown(true);
+        var event = NeoForge.EVENT_BUS.post(new InteractionKeyMappingTriggered(0, client.options.keyAttack, InteractionHand.MAIN_HAND));
+        check(event.isCanceled() && !event.shouldSwingHand(), "Mining a belt consumes the vanilla click");
+
+    }
+
+    private static int example;
+    private static final String[] SCENES = {"08-turn", "09-incline", "10-lift", "11-combined"};
+    private static void showExample(ServerPlayer player) {
+        var world = player.serverLevel();
+        var start = new BlockPos(-25 + example * 13, 120, 6);
+        var brace = start.east(5);
+        var out = example == 2 ? UP : EAST;
+        var end = example == 2 ? start.above(7) : example == 3 ? brace : start.east(10);
+        if (example == 0) brace = brace.south(2);
+        if (example == 1) { end = end.above(4); brace = brace.above(2); }
+        if (example == 2) brace = start.above(2);
+        world.setBlockAndUpdate(start, BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(ChuteBlock.FACING, out));
+        world.setBlockAndUpdate(brace, pureneko.conveyor_belt_plus.util.BeltLayout.support(EAST));
+        var source = (ChuteBlockEntity) world.getBlockEntity(start);
+        if (example != 3) world.setBlockAndUpdate(end, BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(ChuteBlock.FACING, out.getOpposite()));
+        var controls = example == 0 ? List.of(brace) : List.<BlockPos>of();
+        check(source.connectOutgoing(out, end, out.getOpposite(), controls, 1), "scene " + example);
+        ConveyorNodeUtil.get(world, end).connectIncoming(out.getOpposite(), start);
+        if (example != 3) source.installMounts(out, BeltMounts.capture(world, 2, List.of(brace), controls).withCuts(List.of(brace)));
+        if (example == 3) {
+            world.setBlockAndUpdate(end.east(), Blocks.BARREL.defaultBlockState());
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.CHUTE.get()));
+            check(player.getMainHandItem().useOn(new net.minecraft.world.item.context.UseOnContext(player, InteractionHand.MAIN_HAND, hit(end, WEST))).consumesAction(), "mount");
+            check(world.getBlockEntity(brace) instanceof ChuteBlockEntity && ConveyorNodeUtil.support(world, brace) != null, "combined");
+        }
+        var target = source.getBeltData().arcPath().position(switch (example) {
+            case 0 -> .42;
+            case 1 -> .43;
+            case 2 -> .42;
+            default -> .92;
+        });
+        var point = pureneko.conveyor_belt_plus.util.BeltGeometry.surfacePoint(source.getBeltData(), target);
+        int floor = (int) Math.floor(point.y) - 1;
+        if (example == 3) floor = 119;
+        double distance = example == 3 ? 2.65 : 2.15;
+        double offset = example == 3 ? -1.5 : 0;
+        var pos = BlockPos.containing(point.x + offset, floor, point.z + distance);
+        for (int dx = -2; dx <= 2; dx++) for (int dz = 0; dz <= 2; dz++)
+            world.setBlockAndUpdate(pos.east(dx).south(dz), Blocks.SMOOTH_STONE.defaultBlockState());
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        var yaw = (float) Math.toDegrees(Math.atan2(offset, -distance));
+        var pitch = (float) Math.toDegrees(Math.atan2(floor + 1 + player.getEyeHeight() - point.y + .04, Math.hypot(offset, distance)));
+        player.teleportTo(world, point.x + offset, floor + 1, point.z + distance, yaw, pitch);
+    }
+
+    private static void verifyLegacy(ServerPlayer player) {
+        var world = player.serverLevel();
+        var stand = (ConveyorSupportBlockEntity) world.getBlockEntity(STAND);
+        var source = (ChuteBlockEntity) world.getBlockEntity(STAND.west(4));
+        var splitter = (ConveyorSplitterBlockEntity) world.getBlockEntity(SPLIT);
+        check(source.link(EAST).target().equals(STAND) && stand.link(EAST).target().equals(SPLIT)
+                && stand.link(EAST).mounts().units() == 1 && splitter.link(EAST) != null, "old routes");
+        var cargo = stand.pickupAccess(EAST).items();
+        check(cargo.size() == 1 && cargo.getFirst().stack.is(Items.DIAMOND)
+                && cargo.getFirst().stack.getCount() == 7, "old cargo");
+        var valve = splitter.valve(EAST);
+        check(!splitter.valve(WEST).enabled() && valve.outputRate() == 16 && valve.whitelist()
+                && valve.rule(0).matches(new ItemStack(Items.IRON_INGOT)) && valve.rule(2).isTagRule(), "old settings");
+        for (var be : List.of(source, stand, splitter))
+            be.loadWithComponents(be.saveWithFullMetadata(world.registryAccess()), world.registryAccess());
+    }
+
+    private static void scroll(Minecraft mc, int delta, Direction expected) {
+        var event = NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent(
+                0, delta, false, false, false, 0, 0));
+        check(event.isCanceled() == (expected != null) && mc.player.getMainHandItem().get(ComponentContent.BELT_APPROACH.get()) == expected,
+                "wheel " + expected);
+    }
+
+    @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
+        var mc = Minecraft.getInstance();
+        mc.options.pauseOnLostFocus = false;
+        if (mc.player != null) {
+            mc.getToasts().clear();
+            mc.gui.getChat().clearMessages(true);
+            if (mc.screen == null) mc.mouseHandler.releaseMouse();
+        }
+        try {
+            if (failure != null) throw failure;
+            if (++ticks > 750) throw new AssertionError("timeout");
+            if (phase == 0 && ticks == 20) {
+                GLFW.glfwSetWindowSize(mc.getWindow().getWindow(), 1080, 720);
+                mc.setScreen(new TitleScreen());
+            }
+            if (phase == 0 && ticks > 30 && mc.screen instanceof TitleScreen) {
+                mc.createWorldOpenFlows().openWorld("LineSmoke", () -> mc.setScreen(new TitleScreen()));
+                advance();
+            } else if (phase == 1 && mc.player != null && mc.level != null && mc.screen == null) {
+                if (Boolean.getBoolean("conveyor.legacyFixture")) {
+                    server(mc, p -> p.teleportTo(p.serverLevel(), 4.5, 120, 3.5, 180, 22));
+                    phase = 30;
+                    ticks = 0;
+                    return;
+                }
+                server(mc, LineClientSmokeTests::setup);
+                advance();
+            } else if (phase == 2 && ready && ticks > 70 && mc.screen == null
+                    && mc.level.getBlockEntity(SPLIT) instanceof ConveyorSplitterBlockEntity
+                    && mc.level.hasChunkAt(SOURCE) && mc.player.getMainHandItem().has(ComponentContent.BELT_START.get())) {
+                check(mc.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(SPLIT)
+                        && hit.getDirection() == WEST && BeltOutlineRenderer.previewValid(), "valid preview on west face, hit "
+                        + ((BlockHitResult) mc.hitResult).getDirection() + " at " + mc.hitResult.getLocation());
+                shot(mc, "00-preview");
+                mc.options.guiScale().set(3);
+                mc.resizeDisplay();
+                server(mc, player -> {
+                    player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+                    player.displayClientMessage(ItemContent.BELT.get().getDescription(), true);
+                });
+                phase = 23;
+                ticks = 0;
+            } else if (phase == 23 && ready && ticks > 15) {
+                shot(mc, "00-preview-armour");
+                if (Boolean.getBoolean("conveyor.mountFixture")) {
+                    server(mc, p -> {
+                        var level = p.serverLevel();
+                        var horse = new net.minecraft.world.entity.animal.horse.Horse(net.minecraft.world.entity.EntityType.HORSE, level);
+                        horse.moveTo(p.getX(), p.getY(), p.getZ(), p.getYRot(), 0);
+                        horse.setNoAi(true);
+                        horse.setTamed(true);
+                        horse.equipSaddle(new ItemStack(Items.SADDLE), null);
+                        level.addFreshEntity(horse);
+                        check(p.startRiding(horse, true), "mount the saddled horse");
+                    });
+                    phase = 50;
+                    ticks = 0;
+                    return;
+                }
+                mc.options.guiScale().set(2);
+                mc.resizeDisplay();
+                mc.player.input.shiftKeyDown = true;
+                scroll(mc, 1, null);
+                mc.player.input.shiftKeyDown = false;
+                scroll(mc, 1, NORTH);
+                phase = 24;
+                ticks = 0;
+            } else if (phase == 24 && ticks > 50) {
+                shot(mc, "00-rotation");
+                scroll(mc, -1, WEST);
+                advance();
+            } else if (phase == 25 && ticks > 12) {
+                check(BeltOutlineRenderer.previewValid(), "wheel back to original direction");
+                phase = 2;
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, (BlockHitResult) mc.hitResult);
+                advance();
+            } else if (phase == 3 && ticks > 12 && mc.level.getBlockEntity(SOURCE) instanceof ChuteBlockEntity source
+                    && source.getBeltData() != null && mc.player.getMainHandItem().isEmpty()) {
+                server(mc, LineClientSmokeTests::loadCargo);
+                advance();
+            } else if (phase == 4 && ready && ticks > 45) {
+                shot(mc, "01-support");
+                server(mc, player -> player.teleportTo(player.serverLevel(), 8.5, 120, 3.5, 180, 19));
+                advance();
+            } else if (phase == 5 && ready && ticks > 34) {
+                shot(mc, "01-line");
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit(SPLIT, SOUTH));
+                advance();
+            } else if (phase == 6 && ticks > 10 && mc.screen instanceof SplitterScreen screen) {
+                check(screen.getMenu().initialFace == SOUTH, "clicked face selected");
+                click(screen, 147, 29); // east
+                click(screen, 127, 50); // allowlist
+                click(screen, 144, 71);
+                screen.charTyped('1', 0);
+                screen.charTyped('6', 0);
+                screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                if (net.neoforged.fml.ModList.get().isLoaded("jei"))
+                    JeiDropFixture.drop(screen, 0, new ItemStack(Items.IRON_INGOT));
+                else screen.acceptGhost(0, new ItemStack(Items.IRON_INGOT));
+                screen.acceptGhost(1, new ItemStack(Items.COPPER_INGOT));
+                click(screen, 124, 92);
+                click(screen, 95, 114);
+                for (char c : "minecraft:logs".toCharArray()) screen.charTyped(c, 0);
+                screen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+                advance();
+            } else if (phase == 7 && ticks > 20 && mc.screen instanceof SplitterScreen screen) {
+                var valve = screen.getMenu().splitter.valve(EAST);
+                check(valve.outputRate() == 16 && valve.whitelist() && valve.rule(0).matches(new ItemStack(Items.IRON_INGOT))
+                        && valve.rule(2).isTagRule(), "server acknowledged menu edits");
+                shot(mc, "02-valves");
+                mc.options.guiScale().set(3);
+                mc.resizeDisplay();
+                phase = 26;
+                ticks = 0;
+            } else if (phase == 26 && ticks > 12 && mc.screen instanceof SplitterScreen screen) {
+                shot(mc, "02-valves-scale3");
+                mc.options.guiScale().set(2);
+                mc.resizeDisplay();
+                screen.onClose();
+                phase = 7;
+                server(mc, player -> {
+                    check(player.getInventory().countItem(Items.IRON_INGOT) == 12, "ghost marker costs nothing");
+                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    player.teleportTo(player.serverLevel(), 4.5, 120, 2.2, 180, 34.4f);
+                });
+                advance();
+            } else if (phase == 8 && ready && ticks > 20 && mc.screen == null) {
+                check(BeltPickupTarget.surface() != null, "aim at belt");
+                attack(mc);
+                advance();
+            } else if (phase == 9 && ticks == 6) {
+                check(pureneko.conveyor_belt_plus.client.BeltMiningClient.renderedStage() >= 1, "visible cracks");
+                shot(mc, "03-cracks");
+                mc.options.keyAttack.setDown(false);
+                advance();
+            } else if (phase == 10 && ticks > 8) {
+                check(((ChuteBlockEntity) mc.level.getBlockEntity(SOURCE)).link(EAST).target().equals(SPLIT), "release cancels");
+                check(pureneko.conveyor_belt_plus.client.BeltMiningClient.renderedStage() == -1, "released");
+                shot(mc, "04-cancel");
+                attack(mc);
+                advance();
+            } else if (phase == 11 && ticks > 5) {
+                check(((ChuteBlockEntity) mc.level.getBlockEntity(SOURCE)).link(EAST).target().equals(SPLIT), "reset progress");
+                advance();
+            } else if (phase == 12 && ticks > 8) {
+                mc.options.keyAttack.setDown(false);
+                advance();
+            } else if (phase == 13 && ticks > 8) {
+                shot(mc, "05-after");
+                phase = 14;
+                server(mc, player -> {
+                    var world = player.serverLevel();
+                    var splitter = (ConveyorSplitterBlockEntity) world.getBlockEntity(SPLIT);
+                    var source = (ChuteBlockEntity) world.getBlockEntity(SOURCE);
+                    check(splitter != null && splitter.isPortUsed(EAST) && !splitter.isPortUsed(WEST)
+                            && source.link(EAST).target().equals(SOURCE.east(16))
+                            && world.getBlockEntity(SOURCE.east(16)) instanceof ConveyorSupportBlockEntity, "branch preserved");
+                    var drops = world.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                            new net.minecraft.world.phys.AABB(STAND).inflate(3));
+                    check(player.getInventory().countItem(ItemContent.BELT.get()) + drops.stream().filter(e -> e.getItem().is(ItemContent.BELT.get())).mapToInt(e -> e.getItem().getCount()).sum() == 1
+                            && player.getInventory().countItem(Items.IRON_INGOT) - 12 + drops.stream().filter(e -> e.getItem().is(Items.IRON_INGOT)).mapToInt(e -> e.getItem().getCount()).sum() == 48,
+                            "materials and cargo at hit position or collected by player: " + drops + " inv=" + player.getInventory().items);
+                });
+                advance();
+            } else if (phase == 15 && ready) {
+                server(mc, LineClientSmokeTests::waitingEnd);
+                advance();
+            } else if (phase == 16 && ready && ticks > 32) {
+                check(mc.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(STAND), "aiming at the stand");
+                var use = NeoForge.EVENT_BUS.post(new InteractionKeyMappingTriggered(1, mc.options.keyUse, InteractionHand.MAIN_HAND));
+                check(!use.isCanceled(), "stand takes priority over inserting a belt into cargo");
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, (BlockHitResult) mc.hitResult);
+                advance();
+            } else if (phase == 17 && ticks > 12 && STAND.equals(mc.player.getMainHandItem().get(ComponentContent.BELT_START.get()))) {
+                server(mc, player -> player.teleportTo(player.serverLevel(), 5.5, 120, 1.4, -106.70f, 19.7f));
+                advance();
+            } else if (phase == 18 && ready && ticks > 24) {
+                check(BeltOutlineRenderer.previewValid(), "continuation preview");
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, (BlockHitResult) mc.hitResult);
+                advance();
+            } else if (phase == 19 && ticks > 25 && mc.player.getMainHandItem().isEmpty()) {
+                server(mc, player -> {
+                    var world = player.serverLevel();
+                    var stand = (ConveyorSupportBlockEntity) world.getBlockEntity(STAND);
+                    var source = (ChuteBlockEntity) world.getBlockEntity(STAND.west(4));
+                    var cargo = stand.pickupAccess(EAST).items();
+                    check(stand.link(EAST).target().equals(SPLIT) && source.pickupAccess(EAST).items().isEmpty()
+                            && cargo.size() == 1 && cargo.getFirst().stack.is(Items.DIAMOND)
+                            && cargo.getFirst().stack.getCount() == 7, "all waiting cargo continued");
+                    player.teleportTo(world, 4.5, 120, 3.5, 180, 22);
+                });
+                advance();
+            } else if (phase == 20 && ready && ticks > 18) {
+                shot(mc, "06-continuation");
+                server(mc, LineClientSmokeTests::showExample);
+                phase = 40;
+                ticks = 0;
+            } else if (phase == 40 && ready && ticks > 23) {
+                shot(mc, SCENES[example]);
+                if (example == 3) { advance(); return; }
+                check(BeltPickupTarget.surface() != null, "aim at " + SCENES[example]);
+                attack(mc);
+                advance();
+            } else if (phase == 41 && ticks == 7) {
+                if (example < 3) {
+                    check(pureneko.conveyor_belt_plus.client.BeltMiningClient.renderedStage() >= 1, "cracks on " + SCENES[example]);
+                    shot(mc, SCENES[example] + "-cracks");
+                    mc.options.keyAttack.setDown(false);
+                    example++;
+                    server(mc, LineClientSmokeTests::showExample);
+                    phase = 40;
+                    ticks = 0;
+                    return;
+                }
+                Files.writeString(mc.gameDirectory.toPath().resolve("line-smoke-success.txt"),
+                        "32-block preview and client placement, menu input + server sync, wheel, hold attack, cancel, partial cut, branch, recovery, open-end continuation, curve/incline/lift mining and co-location passed");
+                phase = 21;
+                mc.stop();
+            } else if (phase == 50 && ready && mc.player.jumpableVehicle() != null) {
+                mc.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                        SPLIT.getCenter().add(-.5, 0, 0));
+                if (ticks > 25 && BeltOutlineRenderer.previewValid()) {
+                    mc.options.keyJump.setDown(true);
+                    advance();
+                }
+            } else if (phase == 51 && ticks > 6) {
+                check(mc.player.getJumpRidingScale() > 0 && BeltOutlineRenderer.previewValid(), "preview while charging jump");
+                shot(mc, "00-preview-mounted");
+                mc.options.keyJump.setDown(false);
+                Files.writeString(mc.gameDirectory.toPath().resolve("line-smoke-success.txt"),
+                        "Saddled horse, jump charge, armour and construction preview passed");
+                advance();
+                mc.stop();
+            } else if (phase == 30 && ready && ticks > 60) {
+                server(mc, LineClientSmokeTests::verifyLegacy);
+                advance();
+            } else if (phase == 31 && ready && ticks > 24) {
+                server(mc, LineClientSmokeTests::verifyLegacy);
+                advance();
+            } else if (phase == 32 && ready && ticks > 10) {
+                shot(mc, "07-legacy");
+                Files.writeString(mc.gameDirectory.toPath().resolve("line-smoke-success.txt"),
+                        "Old 3.9.0 save copy: source, relay, 7 diamonds, valves, tag, filter and reload passed");
+                phase = 33;
+                mc.stop();
+            }
+        } catch (Throwable error) {
+            try { shot(mc, "failed-" + phase); } catch (Exception ignored) {}
+            throw new AssertionError("Line client smoke phase " + phase + ", screen=" + mc.screen + ", hit=" + mc.hitResult, error);
+        }
+    }
+}

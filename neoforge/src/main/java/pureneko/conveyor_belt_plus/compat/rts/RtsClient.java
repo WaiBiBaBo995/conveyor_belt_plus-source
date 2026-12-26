@@ -1,6 +1,5 @@
 package pureneko.conveyor_belt_plus.compat.rts;
 
-import com.rtsbuilding.rtsbuilding.client.controller.ClientRtsController;
 import com.rtsbuilding.rtsbuilding.client.screen.standalone.BuilderScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -38,6 +37,13 @@ public final class RtsClient {
     }
     public record View(ItemStack stack, BlockHitResult hit, Vec3 origin, Vec3 direction, Direction facing, boolean emptyHand, boolean storage) {}
     public static void setDraft(ItemStack stack) { draft = stack.copy(); }
+    /** The selected stack is a one-item preview. RTS totals may already include the player inventory. */
+    public static int available(net.minecraft.world.item.Item item, int inInventory) {
+        if (!(Minecraft.getInstance().screen instanceof BuilderScreen screen)) return inInventory;
+        var id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString();
+        long total = screen.uiController().getStorageTotalCount(id);
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(total, inInventory));
+    }
     public static boolean jadeHidden() {
         return Minecraft.getInstance().screen instanceof BuilderScreen
                 && com.rtsbuilding.rtsbuilding.common.persist.RtsClientUiStateStore.isJadePanelHidden();
@@ -116,9 +122,9 @@ public final class RtsClient {
         if (Screen.hasShiftDown() && BeltPickupTarget.currentUpgrade() != null) return false;
         if (view.hit.getType() != HitResult.Type.BLOCK) return !Screen.hasShiftDown();
         var world = Minecraft.getInstance().level;
-        var pos = view.hit.getBlockPos();
-        if (world.getBlockState(pos).is(pureneko.conveyor_belt_plus.registry.BlockContent.CONVEYOR_SUPPORT_BLOCK.get())) return false;
-        var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.get(world, pos);
+        var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.at(world, view.hit);
+        if (node instanceof pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity)
+            return Screen.hasShiftDown(); // normal click adds a guide, Shift finishes on the stand
         var port = node instanceof pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity chute ? chute.getOwnFacing()
                 : view.hit.getDirection().getAxis().isVertical() ? view.facing.getOpposite() : view.hit.getDirection();
         return !Screen.hasShiftDown() || node == null || node.outgoingBeltTier(port) <= 0;

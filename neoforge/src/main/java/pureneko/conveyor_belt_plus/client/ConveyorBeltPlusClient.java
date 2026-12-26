@@ -9,7 +9,6 @@ import pureneko.conveyor_belt_plus.client.screens.ChuteScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
-import net.minecraft.world.level.block.Block;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -30,9 +29,15 @@ public final class ConveyorBeltPlusClient {
         NeoForge.EVENT_BUS.addListener(ConveyorBeltPlusClient::tick);
 
         NeoForge.EVENT_BUS.addListener(BeltPickupTarget::beginFrame);
+        NeoForge.EVENT_BUS.addListener(BeltOutlineRenderer::drawCost);
+        NeoForge.EVENT_BUS.addListener(BeltTurnInput::scroll);
         NeoForge.EVENT_BUS.addListener(BeltCargoOutline::render);
         NeoForge.EVENT_BUS.addListener(BeltPickupTarget::interact);
+        NeoForge.EVENT_BUS.addListener(BeltMiningClient::attack);
+        NeoForge.EVENT_BUS.addListener(BeltMiningClient::tick);
+        NeoForge.EVENT_BUS.addListener(BeltMiningClient::cracks);
         if (net.neoforged.fml.ModList.get().isLoaded("rtsbuilding")) {
+            NeoForge.EVENT_BUS.addListener(BeltTurnInput::scrollRemote);
 
             NeoForge.EVENT_BUS.addListener(pureneko.conveyor_belt_plus.compat.rts.RtsClient::click);
             NeoForge.EVENT_BUS.addListener(pureneko.conveyor_belt_plus.compat.rts.RtsClient::release);
@@ -52,10 +57,12 @@ public final class ConveyorBeltPlusClient {
     }
     private static void registerScreens(RegisterMenuScreensEvent event) {
         event.register(ScreenContent.CHUTE.get(), ChuteScreen::new);
+        event.register(ScreenContent.SPLITTER.get(), pureneko.conveyor_belt_plus.client.screens.SplitterScreen::new);
     }
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(BlockEntitiesContent.CHUTE_BLOCK.get(), ctx -> new ChuteBeltRenderer());
         event.registerBlockEntityRenderer(BlockEntitiesContent.SPLITTER.get(), ctx -> new SplitterBeltRenderer());
+        event.registerBlockEntityRenderer(BlockEntitiesContent.SUPPORT.get(), ctx -> new SplitterBeltRenderer());
         ItemBlockRenderTypes.setRenderLayer(BlockContent.CHUTE_BLOCK.get(), RenderType.translucent());
         ItemBlockRenderTypes.setRenderLayer(BlockContent.ADVANCED_CHUTE.get(), RenderType.translucent());
         ItemBlockRenderTypes.setRenderLayer(BlockContent.ULTIMATE_CHUTE.get(), RenderType.translucent());
