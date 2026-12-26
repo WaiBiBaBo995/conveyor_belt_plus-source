@@ -1,7 +1,9 @@
 package pureneko.conveyor_belt_plus.blocks;
 
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import pureneko.conveyor_belt_plus.filter.FilterRules;
+import pureneko.conveyor_belt_plus.filter.FilterRule;
 import pureneko.conveyor_belt_plus.util.ExtractionSide;
 import pureneko.conveyor_belt_plus.util.RedstoneControl;
 
@@ -13,7 +15,14 @@ final class ChuteSettings {
     int sides = ExtractionSide.DEFAULT_MASK;
     int nextSide;
 
-    void write(CompoundTag tag, net.minecraft.core.RegistryAccess lookup) {
+    void paste(ChuteConfiguration.Page page, FilterRule[] rules) {
+        for (int i = 0; i < rules.length; i++) filters.set(i, rules.length, rules[i]);
+        whitelist = page.whitelist();
+        sides = page.sides();
+        redstone.copyMode(RedstoneControl.Mode.fromId(page.mode()));
+    }
+
+    void write(CompoundTag tag, RegistryAccess lookup) {
         filters.write(tag, lookup);
         tag.putBoolean("whitelistMode", whitelist);
         tag.putInt("extractionSides", sides);
@@ -23,7 +32,7 @@ final class ChuteSettings {
         tag.putBoolean("redstonePulsePending", redstone.pending());
     }
 
-    void read(CompoundTag tag, net.minecraft.core.RegistryAccess lookup) {
+    void read(CompoundTag tag, RegistryAccess lookup) {
         filters.read(tag, lookup);
         whitelist = tag.getBoolean("whitelistMode");
         if (!tag.contains("filterRules") && tag.contains("filter") && !tag.contains("whitelistMode")) whitelist = true;

@@ -33,6 +33,7 @@ import java.util.ArrayList;
 
 public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> {
 
+    private static final SplitterBeltRenderer SHARED = new SplitterBeltRenderer();
     private static final Vec3 UNIT_X = new Vec3(1, 0, 0);
     private static final Vec3 UP = new Vec3(0, 1, 0);
     private static final net.minecraft.world.level.block.state.BlockState TRAY = net.minecraft.world.level.block.Blocks.SMOOTH_STONE_SLAB.defaultBlockState();
@@ -75,6 +76,9 @@ public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> 
     public void render(ChuteBlockEntity entity, float tickDelta, PoseStack matrices, MultiBufferSource vertexConsumers, int light, int overlay) {
 
         if (entity == null || entity.getLevel() == null) return;
+
+        if (entity.support() != null)
+            SHARED.render(entity.support(), tickDelta, matrices, vertexConsumers, light, overlay);
 
         if (entity.getTarget() == null || entity.getTarget().distManhattan(entity.getBlockPos()) < 1) return;
 

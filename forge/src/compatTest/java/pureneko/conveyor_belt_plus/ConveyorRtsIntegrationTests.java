@@ -12,23 +12,19 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import pureneko.conveyor_belt_plus.blocks.*;
-import pureneko.conveyor_belt_plus.blocks.BeltPickup.Result;
 import pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts;
 import pureneko.conveyor_belt_plus.compat.rts.RtsCompat;
 import pureneko.conveyor_belt_plus.util.SplineUtil;
@@ -37,6 +33,54 @@ import pureneko.conveyor_belt_plus.util.SplineUtil;
 @GameTestHolder(ConveyorBeltPlus.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ConveyorRtsIntegrationTests {
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID, timeoutTicks = 200)
+    public static void rtsLongLineRollbackAndRetry(GameTestHelper ctx) {
+        var world = ctx.getLevel();
+        var span = pureneko.conveyor_belt_plus.config.ConveyorConfig.MAX_SPAN;
+        int oldSpan = span.get();
+        boolean progression = Config.ENABLE_SURVIVAL_PROGRESSION.get();
+        var player = new net.minecraftforge.common.util.FakePlayer(world,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "ConveyorRTSLong"));
+        try {
+            span.set(5);
+            Config.ENABLE_SURVIVAL_PROGRESSION.set(false);
+            player.setGameMode(GameType.SURVIVAL);
+            var here = ctx.absolutePos(new BlockPos(7, 2, 7)).getCenter();
+            player.setPosRaw(here.x, here.y, here.z);
+            RtsCameraManager.start(player);
+            var api = RtsAPI.get();
+            api.bindings().setBdNetworkEnabled(player, false);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK, 7));
+            var start = ctx.absolutePos(new BlockPos(2, 2, 3));
+            var end = start.east(10);
+            var storage = ctx.absolutePos(new BlockPos(7, 2, 13));
+            world.setBlockAndUpdate(storage, Blocks.CHEST.defaultBlockState());
+            var chest = (ChestBlockEntity) world.getBlockEntity(storage);
+            chest.setItem(0, new ItemStack(ItemContent.ADVANCED_BELT.get(), 2));
+            api.bindings().linkStorage(player, storage, (byte) 0);
+            var source = BeltBuildTests.chute(ctx, start, Direction.EAST);
+            BeltBuildTests.chute(ctx, end, Direction.WEST);
+            click(player, start, Direction.EAST);
+            click(player, end, Direction.WEST);
+            ctx.assertTrue(source.getTarget() == null && count(chest) == 2 && world.isEmptyBlock(start.east(5)),
+                    "missing stand refunds both real RTS storage units without touching endpoints");
+            chest.setItem(1, new ItemStack(ItemContent.CONVEYOR_SUPPORT.get()));
+            click(player, end, Direction.WEST);
+            ctx.assertTrue(end.equals(source.getTarget()) && source.link(Direction.EAST).mounts().units() == 2
+                    && count(chest) == 0 && chest.countItem(ItemContent.CONVEYOR_SUPPORT.get()) == 0
+                    && world.getBlockState(start.east(5)).is(BlockContent.CONVEYOR_SUPPORT_BLOCK.get()),
+                    "retry from the retained draft uses exactly two linked belts and one linked support");
+            ctx.assertTrue(player.getMainHandItem().is(Items.STICK) && player.getMainHandItem().getCount() == 7,
+                    "RTS real main hand preserved");
+            ctx.succeed();
+        } finally {
+            span.set(oldSpan);
+            RtsBeltDrafts.reset(player);
+            RtsCameraManager.stopIfActive(player);
+            Config.ENABLE_SURVIVAL_PROGRESSION.set(progression);
+        }
+    }
+
     @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID, timeoutTicks = 200)
     public static void rtsStorageAndInventoryPlacement(GameTestHelper ctx) {
         var world = ctx.getLevel();

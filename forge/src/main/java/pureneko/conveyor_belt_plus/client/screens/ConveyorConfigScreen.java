@@ -32,7 +32,7 @@ public final class ConveyorConfigScreen extends Screen {
         boolean editable = minecraft.getSingleplayerServer() != null && ConveyorConfig.SPEC.isLoaded();
         for (int tier = 0; tier < 3; tier++) {
             values.add(ConveyorConfig.SPEEDS[tier]);
-            values.add(ConveyorConfig.STACKS[tier]);
+            values.add(ConveyorConfig.ITEMS[tier]);
             values.add(ConveyorConfig.FILTER_LIMITS[tier]);
         }
         values.add(ConveyorConfig.SPLITTER_BUFFER);
@@ -42,6 +42,7 @@ public final class ConveyorConfigScreen extends Screen {
         }
         values.add(ConveyorConfig.MINIMUM_BELT_ANGLE);
         values.add(ConveyorConfig.MINIMUM_BELT_TURN_RADIUS);
+        values.add(ConveyorConfig.MAX_SPAN);
         int left = width / 2 - 155;
         addRenderableWidget(Button.builder(pageText(), button -> {
             fluidPage = !fluidPage;
@@ -53,12 +54,12 @@ public final class ConveyorConfigScreen extends Screen {
             int x = i < 9 ? left + 124 + (i / 3) * 62
                     : i == 9 ? left + 252
                     : i < 16 ? left + 124 + ((i - 10) / 2) * 62
-                    : left + (i == 16 ? 124 : 252);
-            int y = i < 9 ? 65 + (i % 3) * 24 : i < 16 ? 65 + ((i - 10) % 2) * 24 : i == 9 ? 143 : 167;
+                    : left + (i != 17 ? 124 : 252);
+            int y = i < 9 ? 65 + (i % 3) * 24 : i == 9 || i == 18 ? 143 : i < 16 ? 65 + ((i - 10) % 2) * 24 : 167;
             var field = new EditBox(font, x, y, 56, 18,
                     Component.translatable("config.conveyor_belt_plus." + String.join(".", value.getPath())));
-            String range = i == 16 ? "0–90" : i == 17 ? "0–64" : i >= 10 ? ((i - 10) % 2 == 0 ? "1–1048576" : "1–54")
-                    : i == 9 ? "1–1048576" : i % 3 == 0 ? "0.1–64" : i % 3 == 2 ? "1–54" : "1–64";
+            String range = i == 18 ? "0–1048576" : i == 16 ? "0–90" : i == 17 ? "0–64" : i >= 10 ? ((i - 10) % 2 == 0 ? "1–1048576" : "1–54")
+                    : i == 9 ? "1–1048576" : i % 3 == 0 ? "0.1–64" : i % 3 == 2 ? "1–54" : "1–4096";
             field.setTooltip(net.minecraft.client.gui.components.Tooltip.create(field.getMessage().copy().append(": " + range)));
             field.setMaxLength(20);
             field.setValue(String.valueOf(ConveyorConfig.SPEC.isLoaded() ? value.get() : value.getDefault()));
@@ -70,7 +71,7 @@ public final class ConveyorConfigScreen extends Screen {
         var toggle = addRenderableWidget(Button.builder(sideText(), button -> {
             extractionSides = !extractionSides;
             button.setMessage(sideText());
-        }).bounds(left, 198, 310, 20).build());
+        }).bounds(left, 190, 310, 19).build());
         toggle.active = editable;
         var save = addRenderableWidget(Button.builder(Component.translatable("config.conveyor_belt_plus.save"), button -> save())
                 .bounds(width / 2 - 155, height - 25, 150, 20).build());
@@ -86,7 +87,7 @@ public final class ConveyorConfigScreen extends Screen {
     private Component pageText() { return Component.translatable("screen.conveyor_belt_plus." + (fluidPage ? "tab_fluids" : "tab_items")); }
     private void updatePage() {
         for (int i = 0; i < fields.size(); i++) {
-            fields.get(i).visible = i == 9 || i == 16 || i == 17 || (i >= 10 && i < 16) == fluidPage;
+            fields.get(i).visible = i == 9 || i >= 16 || (i >= 10 && i < 16) == fluidPage;
             if (!fields.get(i).visible) fields.get(i).setFocused(false);
         }
     }
@@ -99,14 +100,14 @@ public final class ConveyorConfigScreen extends Screen {
                 String text = fields.get(i).getValue().trim();
                 if (values.get(i) instanceof ForgeConfigSpec.DoubleValue) {
                     double value = Double.parseDouble(text);
-                    if (!Double.isFinite(value) || value < 0 || value > (i == 16 ? 90 : 64))
+                    if (!Double.isFinite(value) || value < (i < 9 ? 0.1 : 0) || value > (i == 16 ? 90 : 64))
                         throw new IllegalArgumentException();
                     parsed[i] = value;
                 } else {
                     int value = Integer.parseInt(text);
-                    int max = i >= 10 && i < 16 ? ((i - 10) % 2 == 0 ? 1048576 : ConveyorConfig.MAX_FILTER_RULES)
-                            : i == 9 ? ConveyorConfig.MAX_SPLITTER_BUFFER : i % 3 == 2 ? ConveyorConfig.MAX_FILTER_RULES : 64;
-                    if (value < 1 || value > max) throw new IllegalArgumentException();
+                    int max = i == 18 ? 1048576 : i >= 10 && i < 16 ? ((i - 10) % 2 == 0 ? 1048576 : ConveyorConfig.MAX_FILTER_RULES)
+                            : i == 9 ? ConveyorConfig.MAX_SPLITTER_BUFFER : i % 3 == 2 ? ConveyorConfig.MAX_FILTER_RULES : ConveyorConfig.MAX_BATCH_ITEMS;
+                    if (value < (i == 18 ? 0 : 1) || value > max) throw new IllegalArgumentException();
                     parsed[i] = value;
                 }
             }
@@ -129,18 +130,20 @@ public final class ConveyorConfigScreen extends Screen {
     @Override public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         renderBackground(context);
         context.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
-        context.drawCenteredString(font, Component.translatable("config.conveyor_belt_plus.local_only"), width / 2, 26, 0xAAAAAA);
+        boolean invalid = !error.getString().isEmpty();
+        context.drawCenteredString(font, invalid ? error : Component.translatable("config.conveyor_belt_plus.local_only"),
+                width / 2, 26, invalid ? 0xFF7777 : 0xAAAAAA);
         String[] tiers = {"standard", "advanced", "ultimate"};
         for (int i = 0; i < tiers.length; i++) context.drawCenteredString(font,
                 Component.translatable("config.conveyor_belt_plus.tier." + tiers[i]), width / 2 - 3 + i * 62, 49, 0xFFFFFF);
-        String[] labels = fluidPage ? new String[]{"fluid_amount", "fluid_filters", "", "buffer"}
-                : new String[]{"speed", "stacks", "filters", "buffer"};
+        String[] labels = fluidPage ? new String[]{"fluid_amount", "fluid_filters", "", "max_span"}
+                : new String[]{"speed", "items", "filters", "max_span"};
         for (int i = 0; i < labels.length; i++) context.drawString(font,
                 labels[i].isEmpty() ? Component.empty() : Component.translatable("config.conveyor_belt_plus.field." + labels[i]), width / 2 - 155,
                 i == 3 ? 148 : 70 + i * 24, 0xFFFFFF);
+        context.drawString(font, Component.translatable("config.conveyor_belt_plus.field.buffer"), width / 2 + 30, 148, 0xFFFFFF);
         context.drawString(font, Component.translatable("config.conveyor_belt_plus.field.minimum_angle"), width / 2 - 155, 172, 0xFFFFFF);
         context.drawString(font, Component.translatable("config.conveyor_belt_plus.field.minimum_turn_radius"), width / 2 + 30, 172, 0xFFFFFF);
-        context.drawCenteredString(font, error, width / 2, height - 38, 0xFF7777);
         super.render(context, mouseX, mouseY, delta);
     }
 }

@@ -25,6 +25,9 @@ public final class ConveyorBeltPlus {
         ScreenContent.MENUS.register(modBus);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener(LegacyRegistryAliases::register);
         FilterNetworking.register();
+        pureneko.conveyor_belt_plus.network.SplitterNetworking.register();
+        pureneko.conveyor_belt_plus.network.BeltTurn.register();
+        pureneko.conveyor_belt_plus.network.MiningNetworking.register();
         pureneko.conveyor_belt_plus.network.PickupNetworking.register();
         pureneko.conveyor_belt_plus.network.RtsNetworking.register();
         pureneko.conveyor_belt_plus.network.InsertionNetworking.register();

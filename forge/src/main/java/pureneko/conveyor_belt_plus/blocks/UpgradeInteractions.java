@@ -2,8 +2,6 @@ package pureneko.conveyor_belt_plus.blocks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.RegistryAccess;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -12,10 +10,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus;
-import pureneko.conveyor_belt_plus.registry.ItemContent;
 import pureneko.conveyor_belt_plus.util.TierUpgrade;
 
 /** Server-thread transactions: transfer state first, consume/refund only after success. */
@@ -34,9 +29,9 @@ public final class UpgradeInteractions {
         if (!(state.getBlock() instanceof ChuteBlock previous)
                 || !canReplace(previous, upgrade)
                 || !(world.getBlockEntity(pos) instanceof ChuteBlockEntity old)) return false;
-        var lookup = world.registryAccess();
         var data = old.saveWithFullMetadata();
-        var next = upgrade.defaultBlockState().setValue(ChuteBlock.FACING, state.getValue(ChuteBlock.FACING));
+        var next = upgrade.defaultBlockState().setValue(ChuteBlock.FACING, state.getValue(ChuteBlock.FACING))
+                .setValue(ChuteBlock.SUPPORTED, state.getValue(ChuteBlock.SUPPORTED));
         try {
             if (!world.setBlock(pos, next, Block.UPDATE_ALL)) return false;
             if (!(world.getBlockEntity(pos) instanceof ChuteBlockEntity replacement))
@@ -61,10 +56,20 @@ public final class UpgradeInteractions {
     public static boolean belt(Level world, BlockPos pos, Direction port, Player player,
                                ItemStack offered, int tier) {
         if (world.isClientSide || offered.isEmpty() || !player.isShiftKeyDown() || !player.getAbilities().mayBuild) return false;
-        var node = ConveyorNodeUtil.get(world, pos);
+        var node = ConveyorNodeUtil.route(world, pos, port);
         int previous = node == null ? 0 : node.outgoingBeltTier(port);
-        if (!TierUpgrade.isUpgrade(previous, tier) || !node.upgradeOutgoingBelt(port, tier)) return false;
-        finish(world, pos, player, offered, new ItemStack(ItemContent.beltForTier(previous)), "belt_upgraded");
+        if (!TierUpgrade.isUpgrade(previous, tier)) return false;
+        var link = node.link(port);
+        if (link == null) return false;
+        try (var supplies = new pureneko.conveyor_belt_plus.util.BeltSupplies(player)) {
+            if (!supplies.reserveBelts(offered, link.mounts().units())) {
+                player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.need_belts", link.mounts().units()), true);
+                return false;
+            }
+            if (!node.upgradeOutgoingBelt(port, tier)) return false;
+            supplies.commit();
+            finish(world, pos, player, offered, link.belts(), "belt_upgraded");
+        }
         return true;
     }
 
@@ -107,17 +112,18 @@ public final class UpgradeInteractions {
         if (!player.isCreative()) {
             // With the last new belt, keep the connection draft on the refunded old belt.
             if (offered.getCount() == 1 && offered.getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem) {
-                var start = pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_START.get(offered);
-                var direction = pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_DIR.get(offered);
-                var supports = pureneko.conveyor_belt_plus.registry.ComponentContent.MIDPOINTS.get(offered);
-                if (start != null) pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_START.set(returned, start);
-                if (direction != null) pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_DIR.set(returned, direction);
-                if (supports != null) pureneko.conveyor_belt_plus.registry.ComponentContent.MIDPOINTS.set(returned, supports);
+                pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts.copySelection(offered, returned);
             }
             offered.shrink(1);
-            if (pureneko.conveyor_belt_plus.compat.rts.RtsCompat.active(player) && player instanceof net.minecraft.server.level.ServerPlayer server)
-                pureneko.conveyor_belt_plus.compat.rts.RtsActions.refund(server, returned);
-            else if (!player.getInventory().add(returned)) player.drop(returned, false);
+            while (!returned.isEmpty()) {
+                var portion = returned.split(returned.getMaxStackSize());
+                if (pureneko.conveyor_belt_plus.compat.rts.RtsCompat.active(player) && player instanceof net.minecraft.server.level.ServerPlayer server)
+                    pureneko.conveyor_belt_plus.compat.rts.RtsActions.refund(server, portion);
+                else {
+                    player.getInventory().add(portion);
+                    if (!portion.isEmpty()) player.drop(portion, false);
+                }
+            }
             player.getInventory().setChanged();
         }
         world.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.5f, 1.5f);

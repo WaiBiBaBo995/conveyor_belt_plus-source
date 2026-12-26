@@ -3,19 +3,16 @@ package pureneko.conveyor_belt_plus.blocks;
 import org.jetbrains.annotations.Nullable;
 import pureneko.conveyor_belt_plus.registry.BlockContent;
 import pureneko.conveyor_belt_plus.registry.BlockEntitiesContent;
-import pureneko.conveyor_belt_plus.registry.ItemContent;
+import pureneko.conveyor_belt_plus.util.BeltQuad;
 import pureneko.conveyor_belt_plus.util.BeltTiers;
 import pureneko.conveyor_belt_plus.util.BeltTransport;
-import pureneko.conveyor_belt_plus.util.BeltTransport.Step;
 import pureneko.conveyor_belt_plus.util.TransportStacks;
 import pureneko.conveyor_belt_plus.util.SplitDistribution;
-import pureneko.conveyor_belt_plus.util.SplitDistribution.Result;
+import pureneko.conveyor_belt_plus.filter.FilterRule;
+import pureneko.conveyor_belt_plus.util.FluidPackets;
+import pureneko.conveyor_belt_plus.util.ItemRate;
 import pureneko.conveyor_belt_plus.util.BeltVisualState;
-import pureneko.conveyor_belt_plus.util.TierUpgrade;
-import pureneko.conveyor_belt_plus.util.BeltQuad;
 import pureneko.conveyor_belt_plus.util.BeltRenderClock;
-import pureneko.conveyor_belt_plus.blocks.BeltPickup.Access;
-import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity.BeltItem;
 import pureneko.conveyor_belt_plus.config.ConveyorConfig;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -25,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -33,14 +29,11 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Tuple;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.fluids.FluidStack;
 
 /**
  * A four-sided logistics device with one cached item type.
@@ -49,19 +42,109 @@ import net.minecraftforge.fluids.FluidStack;
 public class ConveyorSplitterBlockEntity extends BlockEntity
         implements BlockEntityTicker<ConveyorSplitterBlockEntity>, ConveyorNode {
 
-    private static final int GEOMETRY_RETRY_TICKS = 20;
-
     private long nextItemId;
 
     private ItemStack cachedItem = ItemStack.EMPTY;
     private final Deque<Integer> cachedBatches = new ArrayDeque<>();
     private final Map<Direction, BlockPos> incomingSources = new EnumMap<>(Direction.class);
     private final Map<Direction, Route> outgoing = new EnumMap<>(Direction.class);
+    private final Map<Direction, SplitterValve> valves = new EnumMap<>(Direction.class);
     private int roundRobinIndex;
+
+    public SplitterValve valve(Direction face) {
+        return valves.computeIfAbsent(face, ignored -> new SplitterValve());
+    }
+
+    public boolean configure(Direction face, boolean enabled, int input, int output, boolean whitelist) {
+        if (!face.getAxis().isHorizontal() || input < -1 || output < -1 || input > ItemRate.MAX
+                || output > ItemRate.MAX || level == null || level.isClientSide || this instanceof ConveyorSupportBlockEntity)
+            return false;
+        valve(face).configure(enabled, input, output, whitelist);
+        changedRoute();
+        return true;
+    }
+
+    public boolean setRule(Direction face, int index, FilterRule rule) {
+        if (!face.getAxis().isHorizontal() || level == null || level.isClientSide
+                || this instanceof ConveyorSupportBlockEntity || !valve(face).setRule(index, rule)) return false;
+        changedRoute();
+        return true;
+    }
+
+    private boolean rateLimited(List<Route> ready) {
+        for (var dir : incomingSources.keySet()) {
+            var valve = valves.get(dir);
+            if (valve != null && valve.enabled() && valve.inputRate() > 0) return true;
+        }
+        for (var route : ready) if (valve(route.port).outputRate() > 0) return true;
+        return false;
+    }
     private boolean networkDirty;
+    private int checkConnectionsIn = 40;
 
     public ConveyorSplitterBlockEntity(BlockPos pos, BlockState state) {
-        super(BlockEntitiesContent.SPLITTER.get(), pos, state);
+        this(BlockEntitiesContent.SPLITTER.get(), pos, state);
+    }
+
+    protected ConveyorSplitterBlockEntity(net.minecraft.world.level.block.entity.BlockEntityType<?> type,
+                                          BlockPos pos, BlockState state) {
+        super(type, pos, state);
+    }
+
+    @Override public BeltLink link(Direction port) {
+        var route = outgoing.get(port);
+        return route == null ? null : new BeltLink(new BeltLink.Key(worldPosition, port),
+                route.target, route.targetPort, route.beltTier, route.mounts);
+    }
+
+    @Override public Map<Direction, BlockPos> inputs() { return Map.copyOf(incomingSources); }
+
+    @Override public void installMounts(Direction port, BeltMounts receipt) {
+        var route = outgoing.get(port);
+        if (route == null) return;
+        route.mounts = receipt;
+        link(port).index(level, true);
+        changedRoute();
+    }
+
+    private void changedRoute() {
+        networkDirty = true;
+        setChanged();
+        if (level instanceof ServerLevel server) server.getChunkSource().blockChanged(worldPosition);
+    }
+
+    @Override public void detach(Direction port, java.util.function.Consumer<ItemStack> refund) {
+        var link = link(port);
+        if (link == null || level == null || level.isClientSide) return;
+        var removed = outgoing.remove(port);
+        link.release(level, removed.movingItems, refund);
+        changedRoute();
+    }
+
+    @Override public void disconnectInput(Direction port, BlockPos source) {
+        if (incomingSources.remove(port, source)) changedRoute();
+    }
+
+    /** The same output and its cargo have moved to the colocated interface. */
+    void forgetTransferredOutput(Direction port) {
+        outgoing.remove(port);
+        changedRoute();
+    }
+
+    protected boolean hasIncoming() { return !incomingSources.isEmpty(); }
+    protected boolean hasOutgoing() { return !outgoing.isEmpty(); }
+    protected boolean hasInputOn(Direction port) { return incomingSources.containsKey(port); }
+
+    /** A support hands a whole packet to its continuation without storing it in a splitter buffer. */
+    protected boolean forward(ItemStack stack, Direction inlet) {
+        if (level == null || level.isClientSide || stack.isEmpty() || !incomingSources.containsKey(inlet)
+                || outgoing.size() != 1) return false;
+        var route = outgoing.values().iterator().next();
+        if (route.beltData == null || !level.hasChunkAt(route.target)
+                || !BeltTransport.canLoad(route.movingItems, route.beltData.totalLength())) return false;
+        route.movingItems.addFirst(new ChuteBlockEntity.BeltItem(nextItemId++, stack.copy()));
+        changedRoute();
+        return true;
     }
 
     public int getCachedItemCount() {
@@ -97,12 +180,25 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
 
     @Override
     public void tick(Level world, BlockPos pos, BlockState state, ConveyorSplitterBlockEntity blockEntity) {
-        refreshRouteGeometry(world);
+        if (!world.isClientSide && --checkConnectionsIn == 0) {
+            checkConnectionsIn = 40;
+            checkLoadedConnections(world);
+        }
+        for (var route : outgoing.values()) {
+            if (!world.hasChunkAt(route.target)) continue;
+            if (!world.isClientSide && route.mounts == BeltMounts.LEGACY && !route.supports.isEmpty()
+                    && route.supports.stream().allMatch(p -> world.hasChunkAt(p)
+                            && ConveyorNodeUtil.support(world, p) != null)) {
+                installMounts(route.port, BeltMounts.capture(world, 1, route.supports, route.supports));
+            }
+            if (route.beltData == null)
+                route.beltData = createBeltData(route);
+        }
 
         if (world.isClientSide) return;
 
         for (var route : outgoing.values()) {
-            if (route.beltData != null)
+            if (route.beltData != null && world.hasChunkAt(route.target))
                 moveItemsOnRoute(world, route);
         }
         dispatchCachedItems();
@@ -113,53 +209,28 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         }
     }
 
+    /** One endpoint may have been mined while its partner was unloaded.
+     * Only check loaded endpoints. Intermediate stands are construction aids. */
+    private void checkLoadedConnections(Level world) {
+        if (incomingSources.entrySet().removeIf(input -> world.hasChunkAt(input.getValue())
+                && BeltLink.input(world, input.getValue(), worldPosition, input.getKey()) == null)) changedRoute();
+        for (var port : List.copyOf(outgoing.keySet())) {
+            var route = outgoing.get(port);
+            if (!world.hasChunkAt(route.target)) continue;
+            var target = ConveyorNodeUtil.inlet(world, route.target, route.targetPort);
+            if (target == null || !target.hasInputPort(route.targetPort))
+                detach(port, stack -> drop(world, worldPosition, stack));
+        }
+    }
+
     private void moveItemsOnRoute(Level world, Route route) {
         var step = BeltTransport.tickWithMotion(route.movingItems, route.beltData.totalLength(), BeltTiers.speed(route.beltTier),
                 packet -> ConveyorNodeUtil.accept(world, route.target, route.targetPort, packet.stack));
         route.visualState.advance(step.distanceMoved(), world.getGameTime());
         if (step.changed()) {
-            // The tick tail broadcasts one update per tick; only the dirty flag is needed here.
             networkDirty = true;
             setChanged();
         }
-    }
-
-    /**
-     * Rebuilds a route spline only when the blocks shaping it changed, so a stable route does not
-     * re-sample the spline every tick. A build that fails (unusable spline) backs off instead of
-     * being retried immediately.
-     */
-    private void refreshRouteGeometry(Level world) {
-        for (var route : outgoing.values()) {
-            if (ConveyorNodeUtil.get(world, route.target) == null) {
-                route.beltData = null;
-                continue;
-            }
-            var signature = geometrySignature(world, route);
-            if (route.beltData != null && signature == route.geometrySignature) continue;
-            if (route.geometryRetryAt > world.getGameTime()) continue;
-            route.geometrySignature = signature;
-            route.beltData = createBeltData(route);
-            route.geometryRetryAt = route.beltData == null ? world.getGameTime() + GEOMETRY_RETRY_TICKS : 0;
-        }
-    }
-
-    /** Order-sensitive hash of the blocks that shape a route spline. */
-    private static long geometrySignature(Level world, Route route) {
-        long signature = world.getBlockState(route.target).getBlock().hashCode();
-        for (var point : route.supports) {
-            var state = world.getBlockState(point);
-            if (!state.is(BlockContent.CONVEYOR_SUPPORT_BLOCK.get())) continue;
-            signature = signature * 31 + point.asLong();
-            signature = signature * 31 + state.getValue(HorizontalDirectionalBlock.FACING).ordinal();
-        }
-        return signature;
-    }
-
-    /** Marks the entity dirty and pushes the change to tracking clients. */
-    private void markDirtyAndSync() {
-        setChanged();
-        if (level instanceof ServerLevel serverWorld) serverWorld.getChunkSource().blockChanged(worldPosition);
     }
 
     private void dispatchCachedItems() {
@@ -182,22 +253,36 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
                 networkDirty = changed = true;
                 break;
             }
-            var batchSize = Math.min(cachedBatches.peekFirst(), cachedItem.getCount());
-            var distribution = SplitDistribution.divide(batchSize, routes.size(), roundRobinIndex);
-
+            // Combine paced arrivals into one packet when physical spacing holds them up.
+            // Preserve original batch boundaries on unthrottled networks.
+            int batchSize = Math.min(cachedItem.getCount(), cachedBatches.peekFirst());
+            if (rateLimited(routes)) batchSize = Math.min(cachedItem.getCount(), Math.max(batchSize, cachedItem.getMaxStackSize()));
+            // Only take a slow port's share up front if the rest of this batch
+            // could leave on an unrestricted port. Closed or filtered exits do
+            // not cause the remaining port to dump an entire second at once.
+            boolean splitBatch = routes.size() > 1
+                    && routes.stream().anyMatch(route -> valve(route.port).outputRate() == ItemRate.UNLIMITED);
+            var capacities = new int[routes.size()];
+            for (int i = 0; i < routes.size(); i++)
+                capacities[i] = valve(routes.get(i).port).output.available(level.getGameTime(), splitBatch);
+            var distribution = SplitDistribution.capped(batchSize, capacities, roundRobinIndex);
+            int sent = 0;
             for (int i = 0; i < routes.size(); i++) {
-                var count = distribution.counts()[i];
+                int count = distribution.counts()[i];
                 if (count == 0) continue;
-
                 var route = routes.get(i);
-                route.movingItems.addFirst(new ChuteBlockEntity.BeltItem(
-                        nextItemId++,
-                        cachedItem.copyWithCount(count)));
-                networkDirty = true;
+                route.movingItems.addFirst(new ChuteBlockEntity.BeltItem(nextItemId++, cachedItem.copyWithCount(count)));
+                valve(route.port).output.consume(count);
+                sent += count;
             }
-
-            cachedItem.shrink(batchSize);
-            cachedBatches.removeFirst();
+            if (sent == 0) break;
+            networkDirty = true;
+            cachedItem.shrink(sent);
+            while (sent > 0) {
+                int batch = cachedBatches.removeFirst();
+                if (batch > sent) cachedBatches.addFirst(batch - sent);
+                sent -= Math.min(sent, batch);
+            }
             if (cachedItem.isEmpty()) cachedItem = ItemStack.EMPTY;
             roundRobinIndex = distribution.nextIndex();
             changed = true;
@@ -212,7 +297,14 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         if (outgoing.isEmpty()) return null;
         List<Route> ready = null;
         for (var route : outgoing.values()) {
-            if (route.beltData == null || !BeltTransport.canLoad(route.movingItems, route.beltData.totalLength())) continue;
+            if (route.beltData == null || !level.hasChunkAt(route.target)) continue;
+            boolean space = BeltTransport.canLoad(route.movingItems, route.beltData.totalLength());
+            if (!FluidPackets.isPacket(cachedItem)) {
+                var valve = valve(route.port);
+                if (!valve.allows(cachedItem) || valve.outputRate() == 0) continue;
+                if (!space) valve.output.available(level.getGameTime(), false); // accumulate while waiting for spacing
+            }
+            if (!space) continue;
             if (ready == null) ready = new ArrayList<>(outgoing.size());
             ready.add(route);
         }
@@ -240,10 +332,11 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
     }
 
     @Override public boolean upgradeOutgoingBelt(Direction port, int tier) {
-        if (level == null || level.isClientSide || !TierUpgrade.isUpgrade(outgoingBeltTier(port), tier)) return false;
+        if (level == null || level.isClientSide || !pureneko.conveyor_belt_plus.util.TierUpgrade.isUpgrade(outgoingBeltTier(port), tier)) return false;
         outgoing.get(port).beltTier = tier;
         networkDirty = true;
-        markDirtyAndSync();
+        setChanged();
+        if (level instanceof ServerLevel serverWorld) serverWorld.getChunkSource().blockChanged(worldPosition);
         return true;
     }
 
@@ -256,6 +349,20 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         }
     }
 
+    @Override public void retainCargo(Direction port, float progress, ItemStack stack) {
+        outgoing.get(port).movingItems.addLast(new ChuteBlockEntity.BeltItem(progress, nextItemId++, stack));
+    }
+
+    @Override public boolean connectPlanned(Direction port, BlockPos target, Direction targetPort,
+                                             List<BlockPos> supports, int tier, BeltMounts receipt) {
+        if (!hasOutputPort(port) || isPortUsed(port) || receipt.shape() == null) return false;
+        var route = new Route(port, target, targetPort, List.copyOf(supports), BeltTiers.normalize(tier));
+        route.beltData = receipt.shape().path();
+        outgoing.put(port, route);
+        installMounts(port, receipt);
+        return true;
+    }
+
     @Override
     public boolean connectOutgoing(Direction port, BlockPos target, Direction targetPort,
                                    List<BlockPos> supports, int beltTier) {
@@ -263,9 +370,12 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         var route = new Route(port, target, targetPort, List.copyOf(supports), BeltTiers.normalize(beltTier));
         route.beltData = createBeltData(route, ConveyorConfig.minimumBeltTurnRadius(), ConveyorConfig.minimumBeltAngle());
         if (route.beltData == null) return false;
+        route.mounts = BeltMounts.capture(level, 1, supports, supports);
         outgoing.put(port, route);
         networkDirty = true;
-        markDirtyAndSync();
+        setChanged();
+        if (level instanceof ServerLevel serverWorld)
+            serverWorld.getChunkSource().blockChanged(worldPosition);
         return true;
     }
 
@@ -280,6 +390,11 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
 
         var freeSpace = ConveyorConfig.splitterBufferItems() - getCachedItemCount();
         if (stack.getCount() > freeSpace) return false;
+        if (!FluidPackets.isPacket(stack)) {
+            var valve = valve(port);
+            if (!valve.allows(stack) || stack.getCount() > valve.input.available(level.getGameTime(), false)) return false;
+            valve.input.consume(stack.getCount());
+        }
 
         if (cachedItem.isEmpty())
             cachedItem = stack.copy();
@@ -292,9 +407,14 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
     }
 
     /** Oversized batches wait on the incoming belt and fill the buffer in bounded pieces. */
-    @Override
     public boolean acceptPartialFromBelt(ItemStack stack, Direction port) {
+        if (level == null || level.isClientSide || !incomingSources.containsKey(port) || stack.isEmpty()) return false;
         int count = Math.min(stack.getCount(), ConveyorConfig.splitterBufferItems() - getCachedItemCount());
+        if (!FluidPackets.isPacket(stack)) {
+            var valve = valve(port);
+            if (!valve.allows(stack)) return false;
+            count = Math.min(count, valve.input.available(level.getGameTime(), false));
+        }
         if (count <= 0 || !acceptFromBelt(stack.copyWithCount(count), port)) return false;
         stack.shrink(count);
         return stack.isEmpty();
@@ -307,16 +427,9 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
 
     @Override
     public void disconnectOutgoingTo(BlockPos destination) {
-        var removed = outgoing.entrySet().removeIf(entry -> {
-            var route = entry.getValue();
-            if (!route.target.equals(destination)) return false;
-            for (var item : route.movingItems) TransportStacks.drop(level, worldPosition, item.stack);
-            TransportStacks.drop(level, worldPosition, ItemContent.beltStackForTier(route.beltTier));
-            return true;
-        });
-        if (removed) {
-            networkDirty = true;
-            markDirtyAndSync();
+        for (var port : List.copyOf(outgoing.keySet())) {
+            if (outgoing.get(port).target.equals(destination))
+                detach(port, stack -> drop(level, worldPosition, stack));
         }
     }
 
@@ -336,41 +449,30 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
     private @Nullable ChuteBlockEntity.BeltData createBeltData(Route route, double minimumTurnRadius,
                                                              double minimumAngleDegrees) {
         if (level == null || ConveyorNodeUtil.get(level, route.target) == null) return null;
-        var midpoints = route.supports.stream()
-                .filter(point -> level.getBlockState(point).is(BlockContent.CONVEYOR_SUPPORT_BLOCK.get()))
-                .map(point -> new Tuple<>(point, level.getBlockState(point).getValue(HorizontalDirectionalBlock.FACING)))
-                .toList();
+        if (route.mounts.shape() != null) return route.mounts.shape().path();
+        var midpoints = route.mounts.guides(level, route.supports);
         return ChuteBlockEntity.BeltData.create(level, worldPosition, route.port, route.target,
                 route.targetPort, midpoints, true, minimumTurnRadius, minimumAngleDegrees);
     }
 
     public void dropContent(Level world, BlockPos pos) {
-        for (var sourcePos : new ArrayList<>(incomingSources.values())) {
-            var source = ConveyorNodeUtil.get(world, sourcePos);
-            if (source != null) source.disconnectOutgoingTo(pos);
-        }
-        for (var route : outgoing.values()) {
-            var target = ConveyorNodeUtil.get(world, route.target);
-            if (target != null) target.disconnectIncomingFrom(pos);
-        }
-
-        if (!cachedItem.isEmpty()) TransportStacks.drop(world, pos, cachedItem);
+        for (var input : inputs().entrySet())
+            ConveyorNodeUtil.disconnectSource(world, input.getValue(), pos, input.getKey());
+        if (!cachedItem.isEmpty()) drop(world, pos, cachedItem);
         cachedItem = ItemStack.EMPTY;
         cachedBatches.clear();
-
-        for (var route : outgoing.values()) {
-            for (var item : route.movingItems)
-                TransportStacks.drop(world, pos, item.stack);
-            TransportStacks.drop(world, pos, ItemContent.beltStackForTier(route.beltTier));
-        }
-        outgoing.clear();
+        for (var port : List.copyOf(outgoing.keySet())) detach(port, stack -> drop(world, pos, stack));
         incomingSources.clear();
+    }
+
+    private static void drop(Level world, BlockPos pos, ItemStack stack) {
+        TransportStacks.drop(world, pos, stack);
     }
 
     @Override
     protected void saveAdditional(CompoundTag nbt) {
-        var registryLookup = level == null ? net.minecraft.core.RegistryAccess.EMPTY : level.registryAccess();
         super.saveAdditional(nbt);
+        var registryLookup = level == null ? net.minecraft.core.RegistryAccess.EMPTY : level.registryAccess();
         TransportStacks.write(nbt, "cache", cachedItem, registryLookup);
         nbt.putLong("nextItemId", nextItemId);
         nbt.putLong("snapshotTick", level == null ? 0 : level.getGameTime());
@@ -392,6 +494,7 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
             entry.putLong("target", route.target.asLong());
             entry.putByte("targetPort", (byte) route.targetPort.get3DDataValue());
             entry.putInt("beltTier", route.beltTier);
+            if (route.mounts != BeltMounts.LEGACY) route.mounts.write(entry);
             entry.putDouble("beltDistance", route.visualState.distance());
             entry.putDouble("beltStep", level == null ? 0 : route.visualState.step(level.getGameTime()));
 
@@ -411,12 +514,21 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         });
         nbt.put("outgoing", routes);
         nbt.putInt("roundRobin", roundRobinIndex);
+        var settings = new CompoundTag();
+        valves.forEach((face, valve) -> {
+            if (!valve.isDefault()) settings.put(face.getName(), valve.save(registryLookup));
+        });
+        if (!settings.isEmpty()) nbt.put("valves", settings);
     }
 
     @Override
     public void load(CompoundTag nbt) {
-        var registryLookup = level == null ? net.minecraft.core.RegistryAccess.EMPTY : level.registryAccess();
         super.load(nbt);
+        var registryLookup = level == null ? net.minecraft.core.RegistryAccess.EMPTY : level.registryAccess();
+        var settings = nbt.getCompound("valves");
+        valves.clear();
+        for (var face : Direction.Plane.HORIZONTAL)
+            if (settings.contains(face.getName())) valve(face).load(settings.getCompound(face.getName()), registryLookup);
         cachedItem = TransportStacks.read(nbt, "cache", registryLookup);
         nextItemId = nbt.getLong("nextItemId");
         cachedBatches.clear();
@@ -453,10 +565,12 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
             var beltTier = tag.contains("beltTier", Tag.TAG_INT)
                     ? BeltTiers.normalize(tag.getInt("beltTier")) : BeltTiers.STANDARD;
             var target = BlockPos.of(tag.getLong("target"));
+            var receipt = BeltMounts.read(tag);
             var route = previousRoutes.get(port);
             if (route == null || !route.target.equals(target) || route.targetPort != targetPort
-                    || !route.supports.equals(supports))
+                    || !route.supports.equals(supports) || !java.util.Objects.equals(route.mounts.shape(), receipt.shape()))
                 route = new Route(port, target, targetPort, supports, beltTier);
+            route.mounts = receipt;
             route.beltTier = beltTier; // Keep client packet interpolation and animation during upgrades.
             long snapshotTick = nbt.getLong("snapshotTick");
             if (level != null && level.isClientSide)
@@ -499,14 +613,11 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         private final Direction targetPort;
         private final List<BlockPos> supports;
         private int beltTier;
+        private BeltMounts mounts = BeltMounts.LEGACY;
         private final Deque<ChuteBlockEntity.BeltItem> movingItems = new ArrayDeque<>();
         private ChuteBlockEntity.BeltData beltData;
         public BeltQuad[] renderedModel;
         private final BeltVisualState visualState = new BeltVisualState();
-        /** Inputs that produced {@link #beltData}; a change forces a rebuild. */
-        private long geometrySignature;
-        /** World time before which a failed geometry build is not retried. */
-        private long geometryRetryAt;
 
         private Route(Direction port, BlockPos target, Direction targetPort,
                       List<BlockPos> supports, int beltTier) {

@@ -21,4 +21,9 @@ public class BlockEntitiesContent {
                     ConveyorSplitterBlockEntity::new,
                     BlockContent.SPLITTER.get()).build(null));
 
+    public static final Supplier<BlockEntityType<ConveyorSplitterBlockEntity>> SUPPORT = TYPES.register(
+            "conveyor_support", () -> BlockEntityType.Builder.<ConveyorSplitterBlockEntity>of(
+                    pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity::new,
+                    BlockContent.CONVEYOR_SUPPORT_BLOCK.get()).build(null));
+
 }

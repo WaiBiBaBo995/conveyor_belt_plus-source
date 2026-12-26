@@ -4,7 +4,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
@@ -24,7 +23,6 @@ import pureneko.conveyor_belt_plus.util.BeltTiers;
 import pureneko.conveyor_belt_plus.util.SplineUtil;
 
 import java.util.Deque;
-import java.util.Iterator;
 
 /** One loaded owner/one route per click; never searches chunks or spawns pickup entities. */
 public final class BeltPickup {
@@ -134,6 +132,11 @@ public final class BeltPickup {
     /** Insert in legal vanilla stack sizes, including creative mode; never discard overflow. */
     public static int transferToInventory(Player player, ItemStack source) {
         if (pureneko.conveyor_belt_plus.util.FluidPackets.isPacket(source)) return 0;
+        return storeRecovered(player, source);
+    }
+
+    /** Dismantling can also recover the actual carrier of a fluid packet. */
+    public static int storeRecovered(Player player, ItemStack source) {
         int before = source.getCount();
         var inventory = player.getInventory();
         for (int pass = 0; pass < 2 && !source.isEmpty(); pass++) {

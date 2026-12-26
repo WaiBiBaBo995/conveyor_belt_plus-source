@@ -1,6 +1,5 @@
 package pureneko.conveyor_belt_plus;
 
-import java.util.Deque;
 import java.util.HashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -9,7 +8,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -17,7 +15,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -40,6 +37,9 @@ public final class ConveyorInsertionTests {
         for (int existing = 0; existing <= 2; existing++) {
             var start = ctx.absolutePos(new BlockPos(2, 2, 3 + existing * 4));
             var end = start.east(10);
+            // Empty ground now uses supports. Back the auto-installed interfaces with actual inventories.
+            world.setBlockAndUpdate(start.west(), Blocks.BARREL.defaultBlockState());
+            world.setBlockAndUpdate(end.east(), Blocks.BARREL.defaultBlockState());
             if (existing >= 1) world.setBlockAndUpdate(start, BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(pureneko.conveyor_belt_plus.blocks.ChuteBlock.FACING, Direction.WEST));
             if (existing == 2) world.setBlockAndUpdate(end, BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(pureneko.conveyor_belt_plus.blocks.ChuteBlock.FACING, Direction.WEST));
             var player = ctx.makeMockSurvivalPlayer();

@@ -1,0 +1,4 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": { "layer0": "conveyor_belt_plus:item/chute_copier" }
+}

@@ -17,7 +17,7 @@ import java.util.function.Function;
 
 /** Forge 1.20.1 messages are direction checked and dispatched on the game thread. */
 public final class NetworkChannel {
-    private static final String PROTOCOL = "3.7-forge-2";
+    private static final String PROTOCOL = "3.9-forge-1";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ConveyorBeltPlus.id("main"), () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
     private static int nextId;

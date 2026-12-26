@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "conveyor_belt_plus:item_chute",
+    "conveyor_belt_plus:advanced_item_chute",
+    "conveyor_belt_plus:ultimate_item_chute",
+    "conveyor_belt_plus:fluid_chute",
+    "conveyor_belt_plus:advanced_fluid_chute",
+    "conveyor_belt_plus:ultimate_fluid_chute",
+    "conveyor_belt_plus:universal_chute",
+    "conveyor_belt_plus:advanced_universal_chute",
+    "conveyor_belt_plus:ultimate_universal_chute",
+    "conveyor_belt_plus:conveyor_support",
+    "conveyor_belt_plus:splitter"
+  ]
+}

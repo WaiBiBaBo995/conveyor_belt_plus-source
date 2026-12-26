@@ -1,30 +1,5 @@
 package pureneko.conveyor_belt_plus.blocks;
 
-import net.minecraftforge.fml.ModList;
-import org.jetbrains.annotations.Nullable;
-import pureneko.conveyor_belt_plus.registry.BlockContent;
-import pureneko.conveyor_belt_plus.registry.BlockEntitiesContent;
-import pureneko.conveyor_belt_plus.registry.ItemContent;
-import pureneko.conveyor_belt_plus.forge.ConveyorItemApi;
-import pureneko.conveyor_belt_plus.forge.ConveyorItemApi.InventoryStorage;
-import pureneko.conveyor_belt_plus.util.BeltTiers;
-import pureneko.conveyor_belt_plus.util.BeltTransport;
-import pureneko.conveyor_belt_plus.util.BeltTransport.Step;
-import pureneko.conveyor_belt_plus.util.ProgressAnimation;
-import pureneko.conveyor_belt_plus.util.BeltVisualState;
-import pureneko.conveyor_belt_plus.util.BeltQuad;
-import pureneko.conveyor_belt_plus.util.BeltRenderClock;
-import pureneko.conveyor_belt_plus.util.TransportStacks;
-import pureneko.conveyor_belt_plus.blocks.BeltPickup.Access;
-import pureneko.conveyor_belt_plus.config.ConveyorConfig;
-import pureneko.conveyor_belt_plus.filter.FilterRule;
-import pureneko.conveyor_belt_plus.filter.FilterRules;
-import pureneko.conveyor_belt_plus.util.SplineUtil;
-import pureneko.conveyor_belt_plus.util.SplineUtil.ArcLengthPath;
-import pureneko.conveyor_belt_plus.util.ExtractionSide;
-import pureneko.conveyor_belt_plus.util.FluidPackets;
-import pureneko.conveyor_belt_plus.util.TierUpgrade;
-import pureneko.conveyor_belt_plus.forge.ConveyorFluidApi;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
@@ -38,13 +13,29 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Tuple;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.fml.ModList;
+import org.jetbrains.annotations.Nullable;
+import pureneko.conveyor_belt_plus.registry.BlockContent;
+import pureneko.conveyor_belt_plus.registry.BlockEntitiesContent;
+import pureneko.conveyor_belt_plus.forge.ConveyorItemApi;
+import pureneko.conveyor_belt_plus.util.BeltQuad;
+import pureneko.conveyor_belt_plus.util.BeltTiers;
+import pureneko.conveyor_belt_plus.util.BeltTransport;
+import pureneko.conveyor_belt_plus.util.ProgressAnimation;
+import pureneko.conveyor_belt_plus.util.BeltVisualState;
+import pureneko.conveyor_belt_plus.util.BeltRenderClock;
+import pureneko.conveyor_belt_plus.util.TransportStacks;
+import pureneko.conveyor_belt_plus.config.ConveyorConfig;
+import pureneko.conveyor_belt_plus.filter.FilterRule;
+import pureneko.conveyor_belt_plus.util.SplineUtil;
+import pureneko.conveyor_belt_plus.util.ExtractionSide;
+import pureneko.conveyor_belt_plus.util.FluidPackets;
+import pureneko.conveyor_belt_plus.forge.ConveyorFluidApi;
 import net.minecraftforge.fluids.FluidStack;
-import net.minecraftforge.fluids.capability.IFluidHandler;
 import net.minecraftforge.fluids.capability.IFluidHandler.FluidAction;
 import pureneko.conveyor_belt_plus.util.RedstoneControl;
 import java.util.*;
@@ -64,7 +55,34 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
 
     // used to check if a belt is used as target. Periodically updated on belt ends from the belt starts.
     private long lastTargetedTime;
-    private BlockPos sourceBeltPos = BlockPos.ZERO;
+    private BlockPos sourceBeltPos;
+    private Direction adoptedInlet;
+    private ConveyorSupportBlockEntity support;
+    // An independent chute on a through stand must not start diverting traffic after a cut.
+    private boolean terminalDock;
+    boolean docked() { return terminalDock && support != null && support.terminal(); }
+
+    @Nullable public ConveyorSupportBlockEntity support() { return support; }
+    void setSupport(@Nullable ConveyorSupportBlockEntity value) {
+        support = value;
+        terminalDock = value != null && value.terminal();
+        if (support != null && level != null) support.setLevel(level);
+        syncSettings();
+    }
+
+    @Override public void setLevel(Level world) {
+        super.setLevel(world);
+        if (support != null) support.setLevel(world);
+    }
+
+    private Direction inlet() { return adoptedInlet == null ? getOwnFacing() : adoptedInlet; }
+    void adoptInput(Direction port, BlockPos source) {
+        adoptedInlet = port;
+        markTargeted(source);
+    }
+
+    boolean freeForDock() { return target == null && sourceBeltPos == null; }
+    private BeltMounts mounts = BeltMounts.LEGACY;
     private int beltTier = BeltTiers.STANDARD;
 
     private long nextItemId;
@@ -90,23 +108,14 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         super(BlockEntitiesContent.CHUTE_BLOCK.get(), pos, state);
     }
 
-    /** Pushes the block-entity state to tracking clients; a no-op on the client or a detached entity. */
-    private void syncToClients() {
-        if (level instanceof ServerLevel serverWorld) serverWorld.getChunkSource().blockChanged(worldPosition);
-    }
-
-    /** Marks the entity dirty and pushes the change to tracking clients. */
-    private void markDirtyAndSync() {
-        setChanged();
-        syncToClients();
-    }
-
     @Override
     public void tick(Level world, BlockPos pos, BlockState state, ChuteBlockEntity blockEntity) {
         if (world == null) return;
+        if (support != null && support.anchored())
+            support.tick(world, pos, support.getBlockState(), support);
         updateRedstoneSignal(); // Receiving interfaces also need edge detection, before the no-outgoing early return.
 
-        if (target == null || target.equals(BlockPos.ZERO)) {
+        if (target == null) {
             if (!world.isClientSide && !movingItems.isEmpty()) {
                 dropContent(world, pos);
             }
@@ -126,9 +135,14 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             return;
         }
 
+        if (mounts == BeltMounts.LEGACY && !world.isClientSide && !midPoints.isEmpty()
+                && midPoints.stream().allMatch(p -> ConveyorNodeUtil.support(world, p) != null)) {
+            installMounts(getOwnFacing(), BeltMounts.capture(world, 1, midPoints, midPoints));
+        }
         if (beltData == null) {
             beltData = BeltData.create(this);
-            syncToClients();
+            if (world instanceof ServerLevel serverWorld)
+                serverWorld.getChunkSource().blockChanged(pos);
         }
 
         if (beltData == null) {
@@ -152,49 +166,64 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         if (world.getGameTime() % 19 == 0)
             assignTargetState(world);
 
-        if (networkDirty && (urgentBeltSync || Math.floorMod(world.getGameTime() + pos.asLong(), 2) == 0)) {
+        if (networkDirty && (urgentBeltSync || Math.floorMod(world.getGameTime() + pos.asLong(), 2) == 0)
+                && world instanceof ServerLevel serverWorld) {
             urgentBeltSync = false;
-            syncToClients();
+            serverWorld.getChunkSource().blockChanged(pos);
             networkDirty = false;
         }
 
     }
 
-    public void dropContent(Level world, BlockPos pos) {
-        if (world.isClientSide) return;
-        var oldTarget = target;
-        var oldSource = sourceBeltPos;
-        // Detach first so reciprocal callbacks cannot drop the same packet or belt twice.
+    @Override public BeltLink link(Direction port) {
+        return outgoingBeltTier(port) == 0 ? null :
+                new BeltLink(new BeltLink.Key(worldPosition, port), target, targetFacing, beltTier, mounts);
+    }
+
+    @Override public Map<Direction, BlockPos> inputs() {
+        return sourceBeltPos == null ? Map.of() : Map.of(inlet(), sourceBeltPos);
+    }
+
+    @Override public void installMounts(Direction port, BeltMounts receipt) {
+        if (outgoingBeltTier(port) == 0) return;
+        mounts = receipt;
+        link(port).index(level, true);
+        syncSettings();
+    }
+
+    @Override public void detach(Direction port, java.util.function.Consumer<ItemStack> refund) {
+        var link = link(port);
+        if (link == null || level == null || level.isClientSide) return;
         target = null;
-        midPoints = new ArrayList<>();
+        midPoints = List.of();
+        mounts = BeltMounts.LEGACY;
         beltData = null;
         renderedModel = null;
-        sourceBeltPos = BlockPos.ZERO;
-        lastTargetedTime = 0;
-        if (!oldSource.equals(BlockPos.ZERO)) {
-            var source = ConveyorNodeUtil.get(world, oldSource);
-            if (source != null && source != this) source.disconnectOutgoingTo(this.worldPosition);
-        }
-        if (oldTarget != null && !oldTarget.equals(BlockPos.ZERO)) {
-            var destination = ConveyorNodeUtil.get(world, oldTarget);
-            if (destination != null) destination.disconnectIncomingFrom(this.worldPosition);
-        }
-        for (var item : movingItems) TransportStacks.drop(world, pos, item.stack);
-        if (!movingItems.isEmpty() || (oldTarget != null && !oldTarget.equals(BlockPos.ZERO)))
-            TransportStacks.drop(world, pos, ItemContent.beltStackForTier(beltTier));
+        link.release(level, movingItems, refund);
         movingItems.clear();
-        networkDirty = true;
-        markDirtyAndSync();
+        syncSettings();
+    }
+
+    public void dropContent(Level world, BlockPos pos) {
+        if (world.isClientSide) return;
+        if (sourceBeltPos != null)
+            ConveyorNodeUtil.disconnectSource(world, sourceBeltPos, worldPosition, inlet());
+        sourceBeltPos = null;
+        adoptedInlet = null;
+        lastTargetedTime = 0;
+        detach(getOwnFacing(), stack -> TransportStacks.drop(world, pos, stack));
+        for (var item : movingItems) TransportStacks.drop(world, pos, item.stack);
+        movingItems.clear();
+        syncSettings();
     }
 
     // notifies the belt end entity that the current entity is the sender to it
     private void assignTargetState(Level world) {
-        var beltTarget = ConveyorNodeUtil.get(world, target);
-        if (beltTarget != null) {
+        var beltTarget = ConveyorNodeUtil.inlet(world, target, targetFacing);
+        if (beltTarget != null && beltTarget.hasInputPort(targetFacing)) {
             beltTarget.markTargeted(worldPosition);
         } else {
-            target = null;
-            midPoints = new ArrayList<>();
+            detach(getOwnFacing(), stack -> TransportStacks.drop(world, worldPosition, stack));
         }
     }
 
@@ -247,13 +276,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             } else {
                 var source = ConveyorItemApi.find(level, containerPos, side.direction(getOwnFacing()));
                 if (source == null) continue;
-                for (int slot = 0; slot < source.getSlotCount(); slot++) {
-                    var stack = source.getStackInSlot(slot).copy();
-                    if (stack.isEmpty() || !allowsItem(stack)) continue;
-                    stack.setCount(stack.getMaxStackSize() * ConveyorConfig.chuteStacks(getChuteTier()));
-                    int count = source.extract(stack);
-                    if (count > 0) { extracted = stack.copyWithCount(count); break; }
-                }
+                extracted = source.extractBatch(ConveyorConfig.chuteItems(getChuteTier()), this::allowsItem);
             }
             if (!extracted.isEmpty()) {
                 config.nextSide = (index + 1) % 6;
@@ -266,11 +289,6 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             }
         }
         return false;
-    }
-
-    /** One extraction attempt per interval, phased by position so neighbouring chutes do not pull together. */
-    private boolean extractionDue(int interval) {
-        return Math.floorMod(level.getGameTime() + worldPosition.asLong(), interval) == 0;
     }
 
     public int getChuteTier() {
@@ -287,6 +305,22 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         return slot >= 0 && slot < getFilterSlotCount(fluid) ? settings(fluid).filters.get(slot) : FilterRule.EMPTY;
     }
     public long getFilterRevision() { return filterRevision; }
+    public ChuteConfiguration.Result pasteConfiguration(ChuteConfiguration copy) {
+        if (!(level instanceof ServerLevel)) throw new IllegalStateException("Only the server may paste a configuration");
+        var items = getKind().supports(false) ? copy.items().orElse(null) : null;
+        var fluids = getKind().supports(true) ? copy.fluids().orElse(null) : null;
+        if (items == null && fluids == null) return ChuteConfiguration.Result.INCOMPATIBLE;
+        if (items != null && items.used() > getFilterSlotCount(false)) return ChuteConfiguration.Result.TOO_MANY_ITEMS;
+        if (fluids != null && fluids.used() > getFilterSlotCount(true)) return ChuteConfiguration.Result.TOO_MANY_FLUIDS;
+        // Resolve every marker in the destination registry before changing either domain.
+        var itemRules = items == null ? null : items.decode(false, getFilterSlotCount(false), level.registryAccess());
+        var fluidRules = fluids == null ? null : fluids.decode(true, getFilterSlotCount(true), level.registryAccess());
+        if (items != null) itemSettings.paste(items, itemRules);
+        if (fluids != null) fluidSettings.paste(fluids, fluidRules);
+        settingsChanged();
+        return items == null ? ChuteConfiguration.Result.FLUIDS
+                : fluids == null ? ChuteConfiguration.Result.ITEMS : ChuteConfiguration.Result.BOTH;
+    }
     public int getExtractionSides() { return getExtractionSides(defaultFluid()); }
     public int getExtractionSides(boolean fluid) { return settings(fluid).sides; }
     public int getEffectiveExtractionSides() { return getEffectiveExtractionSides(defaultFluid()); }
@@ -358,7 +392,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
 
     @Override
     protected void saveAdditional(CompoundTag nbt) {
-        var registryLookup = level == null ? net.minecraft.core.RegistryAccess.EMPTY : level.registryAccess();
+        var registryLookup = level == null ? RegistryAccess.EMPTY : level.registryAccess();
         super.saveAdditional(nbt);
         if (target != null)
             nbt.putLong("target", target.asLong());
@@ -375,7 +409,16 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         nbt.put("fluidSettings", fluidTag);
         nbt.putBoolean("nextFluid", nextFluid);
         nbt.putInt("beltTier", beltTier);
-        nbt.putLong("sourceBeltPos", sourceBeltPos.asLong());
+        if (sourceBeltPos != null) nbt.putLong("sourceBeltPos", sourceBeltPos.asLong());
+        if (adoptedInlet != null) nbt.putByte("adoptedInlet", (byte) adoptedInlet.get3DDataValue());
+        if (support != null) {
+            var data = support.saveWithoutMetadata();
+            data.putBoolean("terminalDock", terminalDock);
+            data.putByte("standFacing", (byte) support.facing().get3DDataValue());
+            nbt.put("stand", data);
+        }
+        nbt.putBoolean("explicitEndpoints", true);
+        if (target != null && mounts != BeltMounts.LEGACY) mounts.write(nbt);
         nbt.putLong("lastTargetedTime", lastTargetedTime);
 
         var positionsList = new ListTag();
@@ -389,18 +432,35 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
 
     @Override
     public void load(CompoundTag nbt) {
-        var registryLookup = level == null ? net.minecraft.core.RegistryAccess.EMPTY : level.registryAccess();
+        var registryLookup = level == null ? RegistryAccess.EMPTY : level.registryAccess();
         super.load(nbt);
         itemSettings.read(nbt, registryLookup);
         fluidSettings.read(nbt.getCompound("fluidSettings"), registryLookup);
         nextFluid = nbt.getBoolean("nextFluid");
 
-        sourceBeltPos = BlockPos.of(nbt.getLong("sourceBeltPos"));
+        sourceBeltPos = nbt.contains("sourceBeltPos") ? BlockPos.of(nbt.getLong("sourceBeltPos")) : null;
+        adoptedInlet = nbt.contains("adoptedInlet") ? Direction.from3DDataValue(nbt.getByte("adoptedInlet")) : null;
+        if (nbt.contains("stand", Tag.TAG_COMPOUND)) {
+            var data = nbt.getCompound("stand");
+            terminalDock = data.getBoolean("terminalDock");
+            var facing = Direction.from3DDataValue(data.getByte("standFacing"));
+            if (support == null || support.facing() != facing) {
+                support = new ConveyorSupportBlockEntity(worldPosition, pureneko.conveyor_belt_plus.util.BeltLayout.support(facing));
+                if (level != null) support.setLevel(level);
+            }
+            support.load(data);
+        } else support = null;
+        var previousShape = mounts.shape();
+        mounts = BeltMounts.read(nbt);
         lastTargetedTime = nbt.getLong("lastTargetedTime");
         var oldTarget = target;
         var oldFacing = targetFacing;
         var oldMidpoints = midPoints;
-        target = BlockPos.of(nbt.getLong("target"));
+        target = nbt.contains("target") ? BlockPos.of(nbt.getLong("target")) : null;
+        if (!nbt.getBoolean("explicitEndpoints")) {
+            if (BlockPos.ZERO.equals(sourceBeltPos)) sourceBeltPos = null;
+            if (BlockPos.ZERO.equals(target)) target = null;
+        }
         targetFacing = nbt.contains("targetFacing", Tag.TAG_BYTE)
                 ? Direction.from3DDataValue(nbt.getByte("targetFacing"))
                 : getTargetFacing(target);
@@ -413,7 +473,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
                 ? BeltTiers.normalize(nbt.getInt("beltTier")) : BeltTiers.STANDARD;
 
         boolean sameRoute = Objects.equals(oldTarget, target) && oldFacing == targetFacing
-                && oldMidpoints.equals(midPoints);
+                && oldMidpoints.equals(midPoints) && Objects.equals(previousShape, mounts.shape());
         if (!sameRoute) {
             movingItems.clear();
             visualState.restore(0);
@@ -466,6 +526,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
     }
 
     @Override public boolean insertOnBelt(Direction port, float progress, ItemStack stack) {
+        if (support != null && support.outgoingBeltTier(port) > 0) return support.insertOnBelt(port, progress, stack);
         if (level == null || level.isClientSide || !BeltInsertion.validStack(stack)) return false;
         var access = pickupAccess(port);
         if (access == null || access.data() == null) return false;
@@ -481,6 +542,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
     }
 
     @Override public BeltPickup.Access pickupAccess(Direction port) {
+        if (support != null && support.outgoingBeltTier(port) > 0) return support.pickupAccess(port);
         return outgoingBeltTier(port) == 0 ? null : new BeltPickup.Access(beltData, beltTier, movingItems);
     }
 
@@ -490,7 +552,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
 
     @Override
     public boolean hasInputPort(Direction port) {
-        return port == getOwnFacing();
+        return port == inlet();
     }
 
     @Override
@@ -503,14 +565,15 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
     }
 
     @Override public int outgoingBeltTier(Direction port) {
-        return hasOutputPort(port) && target != null && !target.equals(BlockPos.ZERO) ? beltTier : 0;
+        return hasOutputPort(port) && target != null ? beltTier : 0;
     }
 
     @Override public boolean upgradeOutgoingBelt(Direction port, int tier) {
-        if (level == null || level.isClientSide || !TierUpgrade.isUpgrade(outgoingBeltTier(port), tier)) return false;
+        if (level == null || level.isClientSide || !pureneko.conveyor_belt_plus.util.TierUpgrade.isUpgrade(outgoingBeltTier(port), tier)) return false;
         beltTier = tier;
         networkDirty = true;
-        markDirtyAndSync();
+        setChanged();
+        if (level instanceof ServerLevel serverWorld) serverWorld.getChunkSource().blockChanged(worldPosition);
         return true;
     }
 
@@ -524,6 +587,24 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         if (hasInputPort(port)) markTargeted(source);
     }
 
+    @Override public void retainCargo(Direction port, float progress, ItemStack stack) {
+        movingItems.addLast(new BeltItem(progress, nextItemId++, stack));
+    }
+
+    @Override public boolean connectPlanned(Direction port, BlockPos target, Direction targetPort,
+                                             List<BlockPos> supports, int tier, BeltMounts receipt) {
+        if (!hasOutputPort(port) || isPortUsed(port) || receipt.shape() == null) return false;
+        this.target = target;
+        targetFacing = targetPort;
+        midPoints = List.copyOf(supports);
+        beltTier = BeltTiers.normalize(tier);
+        beltData = receipt.shape().path();
+        renderedModel = null;
+        visualState.restore(0);
+        installMounts(port, receipt);
+        return true;
+    }
+
     @Override
     public boolean connectOutgoing(Direction port, BlockPos target, Direction targetPort,
                                    List<BlockPos> supports, int beltTier) {
@@ -533,6 +614,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
     @Override
     public boolean acceptFromBelt(ItemStack stack, Direction port) {
         if (!hasInputPort(port) || stack.isEmpty() || level == null || level.isClientSide) return false;
+        port = getOwnFacing(); // The device remains on its original face even for an adopted side entry.
         boolean fluid = FluidPackets.isPacket(stack);
         if (!getKind().supports(fluid)) return false;
         updateRedstoneSignal();
@@ -552,9 +634,9 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         }
         if (!allowsItem(stack)) return false;
         var targetInv = ConveyorItemApi.find(level, worldPosition.relative(port.getOpposite()), port);
-        if (targetInv == null || targetInv.insert(stack, true) != stack.getCount()) return false;
-        // Preserve a remainder if another mod accepts less than its simulation promised.
-        int inserted = targetInv.insert(stack.copy(), false);
+        if (targetInv == null) return false;
+        // Only the actual insertion consumes a pulse. A partially accepted packet stays at the end.
+        int inserted = targetInv.insertBatch(stack);
         if (inserted <= 0) return false;
         if (redstone.transferred()) setChanged();
         if (inserted >= stack.getCount()) return true;
@@ -567,69 +649,63 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         if (level != null) {
             lastTargetedTime = level.getGameTime();
             sourceBeltPos = source;
+            setChanged();
             // Receiving chutes do not tick an outgoing route; sync occupancy here for the preview.
-            markDirtyAndSync();
+            if (level instanceof ServerLevel serverWorld)
+                serverWorld.getChunkSource().blockChanged(worldPosition);
         }
     }
 
     @Override
     public void disconnectOutgoingTo(BlockPos destination) {
-        if (target == null || !target.equals(destination)) return;
-
-        // dropContent already clears the route, drops every packet and flags the client update.
-        if (level != null && !level.isClientSide) {
-            dropContent(level, worldPosition);
-        } else {
-            target = null;
-            midPoints = new ArrayList<>();
-            beltData = null;
-            renderedModel = null;
-        }
-        targetFacing = Direction.NORTH;
-        networkDirty = true;
-        markDirtyAndSync();
+        if (level != null && destination.equals(target))
+            detach(getOwnFacing(), stack -> TransportStacks.drop(level, worldPosition, stack));
     }
 
     @Override
     public void disconnectIncomingFrom(BlockPos source) {
         if (!source.equals(sourceBeltPos)) return;
-        sourceBeltPos = BlockPos.ZERO;
+        sourceBeltPos = null;
+        adoptedInlet = null;
         lastTargetedTime = 0;
         networkDirty = true;
-        markDirtyAndSync();
+        setChanged();
+        if (level instanceof ServerLevel serverWorld)
+            serverWorld.getChunkSource().blockChanged(worldPosition);
     }
 
     public boolean isUsed() {
-        var usedAsTarget = level != null && !sourceBeltPos.equals(BlockPos.ZERO)
-                && (!level.hasChunkAt(sourceBeltPos)
-                || level.getGameTime() >= lastTargetedTime && level.getGameTime() - lastTargetedTime < 40);
-        var usedAsSource = target != null && !target.equals(BlockPos.ZERO);
-        return usedAsTarget || usedAsSource;
+        if (target != null || support != null && (docked() || support.hasInputOn(getOwnFacing())
+                || support.outgoingBeltTier(getOwnFacing()) > 0)) return true;
+        if (level == null || sourceBeltPos == null) return false;
+        if (!level.hasChunkAt(sourceBeltPos) || level.getGameTime() - lastTargetedTime < 40) return true;
+        return BeltLink.input(level, sourceBeltPos, worldPosition, inlet()) != null;
     }
 
     public boolean assignFromBeltItem(BlockPos target, Direction targetFacing,
                                       List<BlockPos> midpoints, int beltTier) {
         if (level == null || BeltData.create(level, worldPosition, getOwnFacing(), target, targetFacing,
-                midpoints.stream().map(point -> new Tuple<>(point, level.getBlockState(point).getValue(HorizontalDirectionalBlock.FACING))).toList(),
+                midpoints.stream().map(point -> new Tuple<>(point, ConveyorNodeUtil.support(level, point).facing())).toList(),
                 true, ConveyorConfig.minimumBeltTurnRadius(), ConveyorConfig.minimumBeltAngle()) == null)
             return false;
         this.target = target;
         this.targetFacing = targetFacing;
-        this.midPoints = midpoints;
+        this.midPoints = List.copyOf(midpoints);
+        this.mounts = BeltMounts.capture(level, 1, midpoints, midpoints);
         this.beltTier = BeltTiers.normalize(beltTier);
         visualState.restore(0);
         renderedModel = null;
         beltData = BeltData.create(this);
         networkDirty = true;
-        markDirtyAndSync();
+        this.setChanged();
+
+        if (level instanceof ServerLevel serverWorld)
+            serverWorld.getChunkSource().blockChanged(worldPosition);
         return true;
     }
 
     public List<Tuple<BlockPos, Direction>> getMidPointsWithTangents() {
-        return midPoints.stream()
-                 .filter(point -> level.getBlockState(point).getBlock().equals(BlockContent.CONVEYOR_SUPPORT_BLOCK.get()))
-                 .map(point -> new Tuple<>(point, level.getBlockState(point).getValue(HorizontalDirectionalBlock.FACING)))
-                 .toList();
+        return mounts.guides(level, midPoints);
     }
 
     private Direction getTargetFacing(BlockPos target) {
@@ -661,7 +737,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         public float renderedProgress(double tick) { return (float) animation.value(tick); }
         public boolean visible(double tick) { return tick >= bornTick && tick < retiredTick; }
 
-        public CompoundTag write(net.minecraft.core.RegistryAccess lookup, String progressKey, String stackKey) {
+        public CompoundTag write(RegistryAccess lookup, String progressKey, String stackKey) {
             var tag = new CompoundTag();
             tag.putFloat(progressKey, progress);
             tag.putFloat("previousProgress", previousProgress);
@@ -671,7 +747,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         }
 
         public static void readItems(Deque<BeltItem> items, ListTag list,
-                                     net.minecraft.core.RegistryAccess lookup, Level world,
+                                     RegistryAccess lookup, Level world,
                                      String progressKey, String stackKey, long snapshotTick,
                                      BeltVisualState visualState) {
             boolean client = world != null && world.isClientSide;
@@ -681,7 +757,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
 
         /** Shared snapshot merge, independent of a live world so endpoint transitions can be tested. */
         public static void applySnapshot(Deque<BeltItem> items, ListTag list,
-                                          net.minecraft.core.RegistryAccess lookup,
+                                          RegistryAccess lookup,
                                           String progressKey, String stackKey, long snapshotTick,
                                           boolean client, double renderedTick) {
             Map<Long, BeltItem> previous = new HashMap<>();
@@ -731,7 +807,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             this(points, SplineUtil.ArcLengthPath.create(points, lengths));
         }
 
-        private BeltData(List<Tuple<Vec3, Vec3>> points, SplineUtil.ArcLengthPath arcPath) {
+        BeltData(List<Tuple<Vec3, Vec3>> points, SplineUtil.ArcLengthPath arcPath) {
             this.allPoints = List.copyOf(points);
             this.arcPath = arcPath;
         }
@@ -750,9 +826,10 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         public SplineUtil.ArcLengthPath arcPath() { return arcPath; }
 
         public static @Nullable BeltData create(ChuteBlockEntity entity) {
-            if (entity.getLevel() == null || entity.target == null || entity.target.equals(BlockPos.ZERO))
+            if (entity.getLevel() == null || entity.target == null)
                 return null;
 
+            if (entity.mounts.shape() != null) return entity.mounts.shape().path();
             var targetNode = ConveyorNodeUtil.get(entity.getLevel(), entity.getTarget());
             if (targetNode == null) return null;
             return create(entity.getLevel(), entity.getBlockPos(), entity.getOwnFacing(), entity.getTarget(),
@@ -766,7 +843,9 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         }
 
         public static Vec3 anchor(Level world, BlockPos pos, Direction port) {
+            var stand = ConveyorNodeUtil.support(world, pos);
             if (world.getBlockEntity(pos) instanceof ConveyorSplitterBlockEntity
+                    || stand != null && (stand.outgoingBeltTier(port) > 0 || stand.inputs().containsKey(port))
                     || world.getBlockState(pos).is(BlockContent.CONVEYOR_SUPPORT_BLOCK.get()))
                 return pos.getCenter();
             // Rotate the horizontal interface connection plane with the model, including vertical endpoints.
@@ -791,6 +870,16 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
                                                 BlockPos target, Direction targetFacing,
                                                 List<Tuple<BlockPos, Direction>> midPoints, boolean validate,
                                                 double minimumTurnRadius, double minimumAngleDegrees) {
+            return createAt(start, startFacing, target, targetFacing, midPoints, validate,
+                    minimumTurnRadius, minimumAngleDegrees, anchor(world, start, startFacing),
+                    anchor(world, target, targetFacing));
+        }
+
+        public static @Nullable BeltData createAt(BlockPos start, Direction startFacing,
+                                                   BlockPos target, Direction targetFacing,
+                                                   List<Tuple<BlockPos, Direction>> midPoints, boolean validate,
+                                                   double minimumTurnRadius, double minimumAngleDegrees,
+                                                   Vec3 conveyorStartPointVisual, Vec3 conveyorEndPointVisual) {
             // Vertical endpoints form one straight lift. Turns use separate interfaces on a shared container.
             if (startFacing.getAxis().isVertical() || targetFacing.getAxis().isVertical()) {
                 int rise = Integer.compare(target.getY(), start.getY());
@@ -800,8 +889,6 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             }
             var conveyorStartDir = Vec3.atLowerCornerOf(startFacing.getNormal());
             var conveyorEndDir = Vec3.atLowerCornerOf(targetFacing.getOpposite().getNormal());
-            var conveyorStartPointVisual = anchor(world, start, startFacing);
-            var conveyorEndPointVisual = anchor(world, target, targetFacing);
 
             var transformedMidPoints = midPoints.stream()
                     .map(elem -> new Tuple<>(elem.getA().getCenter(),

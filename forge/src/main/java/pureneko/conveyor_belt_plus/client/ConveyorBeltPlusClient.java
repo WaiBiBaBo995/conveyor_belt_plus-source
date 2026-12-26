@@ -32,8 +32,14 @@ public final class ConveyorBeltPlusClient {
         MinecraftForge.EVENT_BUS.addListener(BeltPickupTarget::beginFrame);
         MinecraftForge.EVENT_BUS.addListener(BeltCargoOutline::render);
         MinecraftForge.EVENT_BUS.addListener(BeltPickupTarget::interact);
+        MinecraftForge.EVENT_BUS.addListener(BeltOutlineRenderer::drawCost);
+        MinecraftForge.EVENT_BUS.addListener(BeltTurnInput::scroll);
+        MinecraftForge.EVENT_BUS.addListener(BeltMiningClient::attack);
+        MinecraftForge.EVENT_BUS.addListener(BeltMiningClient::tick);
+        MinecraftForge.EVENT_BUS.addListener(BeltMiningClient::cracks);
         if (net.minecraftforge.fml.ModList.get().isLoaded("rtsbuilding")) {
 
+            MinecraftForge.EVENT_BUS.addListener(BeltTurnInput::scrollRemote);
             MinecraftForge.EVENT_BUS.addListener(pureneko.conveyor_belt_plus.compat.rts.RtsClient::click);
             MinecraftForge.EVENT_BUS.addListener(pureneko.conveyor_belt_plus.compat.rts.RtsClient::release);
         }
@@ -53,10 +59,12 @@ public final class ConveyorBeltPlusClient {
     }
     private static void registerScreens(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent event) {
         event.enqueueWork(() -> net.minecraft.client.gui.screens.MenuScreens.register(ScreenContent.CHUTE.get(), ChuteScreen::new));
+        event.enqueueWork(() -> net.minecraft.client.gui.screens.MenuScreens.register(ScreenContent.SPLITTER.get(), pureneko.conveyor_belt_plus.client.screens.SplitterScreen::new));
     }
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerBlockEntityRenderer(BlockEntitiesContent.CHUTE_BLOCK.get(), ctx -> new ChuteBeltRenderer());
         event.registerBlockEntityRenderer(BlockEntitiesContent.SPLITTER.get(), ctx -> new SplitterBeltRenderer());
+        event.registerBlockEntityRenderer(BlockEntitiesContent.SUPPORT.get(), ctx -> new SplitterBeltRenderer());
         ItemBlockRenderTypes.setRenderLayer(BlockContent.CHUTE_BLOCK.get(), RenderType.translucent());
         ItemBlockRenderTypes.setRenderLayer(BlockContent.ADVANCED_CHUTE.get(), RenderType.translucent());
         ItemBlockRenderTypes.setRenderLayer(BlockContent.ULTIMATE_CHUTE.get(), RenderType.translucent());

@@ -108,7 +108,7 @@ public final class ConveyorExtractionTests {
                 var chest = (ChestBlockEntity) world.getBlockEntity(chute.getBlockPos().west());
                 for (int slot = 0; slot < 20; slot++) chest.setItem(slot, new ItemStack(Items.GOLD_INGOT, 64));
                 chute.setExtractionSides(ExtractionSide.ALL_MASK);
-                int expected = 64 * ConveyorConfig.chuteStacks(tier + 1);
+                int expected = ConveyorConfig.chuteItems(tier + 1);
                 var batch = pull(chute);
                 context.assertTrue(batch.getCount() == expected && total(chest) + batch.getCount() == 1280,
                         "six views of one chest do not multiply throughput or duplicate items, tier " + tier);
@@ -125,12 +125,12 @@ public final class ConveyorExtractionTests {
                 int remaining = total(chest);
                 context.assertTrue(chute.acceptFromBelt(new ItemStack(Items.GOLD_INGOT, 3), Direction.EAST)
                         && total(chest) == remaining + 3, "empty extraction selection does not affect insertion");
-                int oldStacks = ConveyorConfig.STACKS[tier].get();
+                int oldItems = ConveyorConfig.ITEMS[tier].get();
                 try {
-                    ConveyorConfig.STACKS[tier].set(2);
+                    ConveyorConfig.ITEMS[tier].set(123);
                     chute.setExtractionSides(ExtractionSide.ALL_MASK);
-                    context.assertTrue(pull(chute).getCount() == 128, "custom batch limit remains shared by all selected faces");
-                } finally { ConveyorConfig.STACKS[tier].set(oldStacks); }
+                    context.assertTrue(pull(chute).getCount() == 123, "custom batch limit remains shared by all selected faces");
+                } finally { ConveyorConfig.ITEMS[tier].set(oldItems); }
             }
         } finally {
             ConveyorConfig.SPEEDS[0].set(speed);

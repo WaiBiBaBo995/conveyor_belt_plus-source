@@ -1,0 +1,77 @@
+package pureneko.conveyor_belt_plus.client;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.ScreenEvent;
+import pureneko.conveyor_belt_plus.network.NetworkChannel;
+import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
+import pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil;
+import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity;
+import pureneko.conveyor_belt_plus.compat.rts.RtsClient;
+import pureneko.conveyor_belt_plus.items.BeltItem;
+import pureneko.conveyor_belt_plus.network.BeltTurn;
+import pureneko.conveyor_belt_plus.registry.ComponentContent;
+import pureneko.conveyor_belt_plus.util.BeltLayout;
+
+/** The first notch starts at the preview's default inlet. Subsequent notches use a world-space direction. */
+public final class BeltTurnInput {
+    private BeltTurnInput() {}
+
+    public static void scroll(InputEvent.MouseScrollingEvent event) {
+        var mc = Minecraft.getInstance();
+        if (mc.screen != null || mc.player == null || mc.player.isShiftKeyDown() || Screen.hasShiftDown()) return;
+        if (turn(mc.player.getMainHandItem(), mc.hitResult instanceof BlockHitResult hit ? hit : null,
+                mc.player.getDirection(), event.getScrollDelta(), false)) event.setCanceled(true);
+    }
+
+    public static void scrollRemote(ScreenEvent.MouseScrolled.Pre event) {
+        if (Screen.hasShiftDown()) return;
+        var view = RtsClient.view();
+        if (view != null && turn(view.stack(), view.hit(), view.facing(), event.getScrollDelta(), true))
+            event.setCanceled(true);
+    }
+
+    private static boolean turn(ItemStack stack, BlockHitResult hit, Direction look, double scroll, boolean remote) {
+        var mc = Minecraft.getInstance();
+        if (scroll == 0 || mc.player == null || mc.player.isSpectator() || !mc.player.getAbilities().mayBuild
+                || !(stack.getItem() instanceof BeltItem)) return false;
+        var start = ComponentContent.BELT_START.get(stack);
+        var facing = ComponentContent.BELT_DIR.get(stack);
+        var origin = ComponentContent.BELT_ORIGIN.get(stack);
+        if (start == null || facing == null || facing.getAxis().isVertical()
+                || origin != null && !origin.dimension().equals(mc.level.dimension())) return false;
+        Direction base = ComponentContent.BELT_APPROACH.get(stack);
+        if (base == null) {
+            var points = BeltItem.getStoredMidpoints(stack, mc.level);
+            var previous = points.isEmpty() ? start : points.get(points.size() - 1).getA();
+            base = facing.getOpposite();
+            if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
+                var node = ConveyorNodeUtil.at(mc.level, hit);
+                var clicked = hit.getBlockPos();
+                var side = hit.getDirection();
+                if (node instanceof ChuteBlockEntity chute) base = chute.getOwnFacing();
+                else if (node instanceof ConveyorSupportBlockEntity)
+                    base = BeltItem.supportInlet(previous, clicked, base);
+                else if (node != null) base = side.getAxis().isHorizontal() ? side : look.getOpposite();
+                else {
+                    var end = clicked.relative(side);
+                    base = BeltLayout.facing(mc.level, clicked, side, look, false, false);
+                    if (BeltLayout.endpoint(mc.level, end, base, clicked) == BeltLayout.End.SUPPORT)
+                        base = BeltLayout.direction(previous.getCenter().subtract(end.getCenter()), base);
+                }
+            }
+        }
+        if (base.getAxis().isVertical()) return false;
+        var inlet = scroll > 0 ? base.getClockWise() : base.getCounterClockWise();
+        // Predict immediately for rapid consecutive wheel events. The next inventory sync is authoritative.
+        ComponentContent.BELT_APPROACH.set(stack, inlet);
+        if (remote) RtsClient.setDraft(stack);
+        NetworkChannel.sendToServer(new BeltTurn(start, inlet, remote));
+        return true;
+    }
+}

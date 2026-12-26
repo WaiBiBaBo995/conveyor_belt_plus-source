@@ -41,7 +41,6 @@ public class ConveyorSplitterBlock extends HorizontalDirectionalBlock implements
         registerDefaultState(defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
     }
 
-
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return SHAPE;
@@ -62,6 +61,22 @@ public class ConveyorSplitterBlock extends HorizontalDirectionalBlock implements
     @Override
     public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new ConveyorSplitterBlockEntity(pos, state);
+    }
+
+    @Override public net.minecraft.world.InteractionResult use(BlockState state, Level level,
+            BlockPos pos, Player player, net.minecraft.world.InteractionHand hand, net.minecraft.world.phys.BlockHitResult hit) {
+        if (hand != net.minecraft.world.InteractionHand.MAIN_HAND || !player.getMainHandItem().isEmpty()) return net.minecraft.world.InteractionResult.PASS;
+        if (player instanceof net.minecraft.server.level.ServerPlayer server && level.mayInteract(player, pos)
+                && !server.isSpectator() && server.getAbilities().mayBuild) {
+            var face = hit.getDirection().getAxis().isHorizontal() ? hit.getDirection() : player.getDirection().getOpposite();
+            net.minecraftforge.network.NetworkHooks.openScreen(server, new net.minecraft.world.SimpleMenuProvider(
+                    (id, inventory, viewer) -> new pureneko.conveyor_belt_plus.screen.SplitterMenu(id, inventory, pos, face),
+                    getName()), buf -> {
+                buf.writeBlockPos(pos);
+                buf.writeEnum(face);
+            });
+        }
+        return net.minecraft.world.InteractionResult.sidedSuccess(level.isClientSide);
     }
 
     @Override

@@ -6,6 +6,7 @@ import net.minecraftforge.common.extensions.IForgeMenuType;
 import net.minecraftforge.registries.DeferredRegister;
 import java.util.function.Supplier;
 import pureneko.conveyor_belt_plus.screen.ChuteScreenHandler;
+import pureneko.conveyor_belt_plus.screen.SplitterMenu;
 
 public final class ScreenContent {
 
@@ -14,6 +15,9 @@ public final class ScreenContent {
 
     public static final Supplier<MenuType<ChuteScreenHandler>> CHUTE = MENUS.register(
             "chute", () -> IForgeMenuType.create(ChuteScreenHandler::new));
+
+    public static final Supplier<MenuType<SplitterMenu>> SPLITTER = MENUS.register(
+            "splitter", () -> IForgeMenuType.create(SplitterMenu::new));
 
     private ScreenContent() {
     }

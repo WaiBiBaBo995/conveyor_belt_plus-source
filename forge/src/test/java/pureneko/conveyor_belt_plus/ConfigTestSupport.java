@@ -13,7 +13,7 @@ final class ConfigTestSupport {
         if (!ConveyorConfig.SPEC.isLoaded()) throw new AssertionError("Tests require the loaded Forge SERVER config");
         originalConfig = net.minecraftforge.fml.config.ConfigTracker.INSTANCE.configSets()
                 .get(net.minecraftforge.fml.config.ModConfig.Type.SERVER).stream()
-                .filter(config -> config.getSpec() == ConveyorConfig.SPEC).findFirst().orElseThrow().getConfigData();
+                .filter(config -> (Object) config.getSpec() == ConveyorConfig.SPEC).findFirst().orElseThrow().getConfigData();
         var temporary = CommentedConfig.inMemory();
         ConveyorConfig.SPEC.correct(temporary);
         // Forge ConfigValue.set writes through to AutosaveCommentedFileConfig, unlike NeoForge.
@@ -45,11 +45,12 @@ final class ConfigTestSupport {
         if (!ConveyorConfig.SPEC.isLoaded()) throw new AssertionError("Tests require the loaded Forge SERVER config");
         for (int i = 0; i < 3; i++) {
             ConveyorConfig.SPEEDS[i].set(config.<Number>get(ConveyorConfig.SPEEDS[i].getPath()).doubleValue());
-            ConveyorConfig.STACKS[i].set(config.<Number>get(ConveyorConfig.STACKS[i].getPath()).intValue());
+            ConveyorConfig.ITEMS[i].set(config.<Number>get(ConveyorConfig.ITEMS[i].getPath()).intValue());
             ConveyorConfig.FILTER_LIMITS[i].set(config.<Number>get(ConveyorConfig.FILTER_LIMITS[i].getPath()).intValue());
         }
         ConveyorConfig.SPLITTER_BUFFER.set(config.<Number>get("splitter.buffer_items").intValue());
         ConveyorConfig.CHUTE_EXTRACTION_SIDES.set(config.<Boolean>get("chute.extraction_sides_enabled"));
+        ConveyorConfig.MAX_SPAN.set(config.<Number>get("belt.max_span").intValue());
         ConveyorConfig.MINIMUM_BELT_ANGLE.set(config.<Number>get("belt.minimum_angle").doubleValue());
         ConveyorConfig.MINIMUM_BELT_TURN_RADIUS.set(config.<Number>get("belt.minimum_turn_radius").doubleValue());
     }

@@ -1,3 +1,31 @@
+# Conveyor Belt Plus 3.9.0 · Minecraft 1.20.1 Forge
+
+## 本次更新
+
+- 空手右键分流器打开原版容器界面。四个水平面可独立设置收发速率、开关、黑白名单，以及五个物品或标签过滤格。支持从 JEI 拖入标记。
+- 直接长按左键挖带面，使用原版挖掘速度和十阶段裂纹。普通挖掘按计费点和续接支架分段，跳过仅用于转向的手动架。按住 Ctrl 可跨续接点拆除。保留接口、支架、设备、分流器和未拆段的货物。
+- 铺设时滚轮旋转固定末端的进入方向，Shift 加滚轮保留快捷栏切换。建造提示缩至 80%，随状态条、物品名称和骑乘状态移动。
+- 三档接口的物品输出上限默认每批 64 件，允许跨槽提取 NBT 一致的物品和分批接收。升级旧 Forge 配置时先备份，再迁移组数配置。
+- 支架改用金属底座、伸缩立柱、动态托槽和竖直夹具。接口与支架可按任意顺序同格放置、分别交互和拆卸。
+- 铜锭、纸、红石粉无序合成接口配置复制器。保存在物品 NBT 中的配置按目标兼容性粘贴，容量不足时整次拒绝。
+- 保留既有 Forge 旧 ID、物品数据和运输记录。九种接口、支架和分流器均可用镐加速挖掘。提供简体中文、繁体中文和英语。
+
+## Forge 安装
+
+使用 Java 17 和 Forge 47.4.10 或同一 47 系列的更高版本。退出游戏并关闭服务器，备份世界和配置后替换旧 JAR。客户端和服务器使用同一份 3.9.0 Forge 文件。世界配置保存在 `serverconfig/conveyor_belt_plus.toml`。这份构建面向 1.20.1 Forge 世界，未提供将 1.21.1 世界降级的工具。
+
+## 3.9.0 · English
+
+- Add the pickaxe mining tag to all nine interface blocks, conveyor supports and splitters.
+- Preview belt, support and interface costs. Charge by total curved length, place supports at the configured interval and allow open ends to wait for a continuation. Keep the original cost on existing lines, upgrades and refunds.
+- Mine a belt using normal mining time and cracks. Ctrl crosses joins. Retain hardware, uncut sections and cargo, and reconnect the gap.
+- Scroll to turn the approach to a fixed endpoint. Show the 80% material hint above the hotbar.
+- Redraw supports with 12-pixel cradles and lift clamps. Mount an interface and a stand together in either order.
+- Migrate stack limits to items per batch, 64 by default. Combine identical components across slots and unload partial batches.
+- Craft an interface copier with copper, paper and redstone. Keep settings on the tool. Use a vanilla container layout for the splitter.
+- Configure each splitter face independently with an item switch, input/output rates and five item or tag whitelist/blacklist slots. Fluids retain their current behavior.
+- Add server-side rollback and permission checks, optional integration tests, localized controls and a real-client test for the complete interaction.
+
 ## 3.8.0
 
 - After selecting the first endpoint in RTS, defer only the second-endpoint placement until native right-button release: dragging rotates/pans the camera and preserves the draft, while a stationary press connects on release. First-endpoint, support, upgrade and reset actions retain their existing behavior.

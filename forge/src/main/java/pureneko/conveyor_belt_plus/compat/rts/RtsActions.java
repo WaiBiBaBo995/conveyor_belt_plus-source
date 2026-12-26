@@ -8,7 +8,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.UseOnContext;
@@ -28,6 +27,34 @@ public final class RtsActions {
         HandContext(ItemStack stack) { this.stack = stack; }
     }
     private static final ThreadLocal<HandContext> REAL_HAND = new ThreadLocal<>();
+
+    /** The ordinary RTS click provides just one unit. Debit extra materials from the real stores. */
+    public static boolean reserveLinked(ServerPlayer player, net.minecraft.world.item.Item item,
+                                        int needed, java.util.List<Runnable> undo) {
+        var services = ServiceRegistry.getInstance();
+        var session = services.session().getIfPresent(player);
+        if (session == null) return false;
+        var linked = RtsLinkedStorageResolver.resolveLinkedHandlers(player, session);
+        for (var source : RtsLinkedStorageResolver.itemHandlersForExtract(linked)) {
+            for (int slot = 0; slot < source.getSlots() && needed > 0; slot++) {
+                var seen = source.getStackInSlot(slot);
+                if (!seen.is(item) || pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_START.contains(seen)) continue;
+                var actual = source.extractItem(slot, needed, false);
+                if (actual.isEmpty()) continue;
+                int original = slot;
+                undo.add(() -> {
+                    var remainder = source.insertItem(original, actual, false);
+                    if (!remainder.isEmpty()) refund(player, remainder);
+                    services.serviceOp().markDirty(player, session);
+                });
+                if (!actual.is(item) || actual.getCount() > needed) return false;
+                needed -= actual.getCount();
+                services.serviceOp().markDirty(player, session);
+                if (needed == 0) return true;
+            }
+        }
+        return false;
+    }
     public static boolean supported(ItemStack stack) {
         return stack.getItem() instanceof BeltItem || stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ChuteBlock;
     }
