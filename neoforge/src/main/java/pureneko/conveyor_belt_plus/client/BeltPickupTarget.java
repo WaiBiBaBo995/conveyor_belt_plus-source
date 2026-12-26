@@ -1,6 +1,8 @@
 package pureneko.conveyor_belt_plus.client;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
 import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity;
@@ -14,7 +16,10 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import pureneko.conveyor_belt_plus.blocks.BeltDye;
+import pureneko.conveyor_belt_plus.blocks.BeltLink;
 import pureneko.conveyor_belt_plus.blocks.BeltPickup;
+import pureneko.conveyor_belt_plus.network.BeltDyeNetworking;
 import pureneko.conveyor_belt_plus.network.PickupNetworking;
 
 /** Constant-memory nearest-hit accumulator fed by the existing item-render loop. */
@@ -29,6 +34,7 @@ public final class BeltPickupTarget {
     private static double nearest, centerLimit;
     private static Vec3 hit;
     private static int lastRequest = Integer.MIN_VALUE;
+    private static boolean painting;
     private static boolean remote;
     private static BlockPos insertionOwner;
     private static Direction insertionPort;
@@ -51,6 +57,7 @@ public final class BeltPickupTarget {
 
     public static void clear() {
         frameWorld = null;
+        painting = false;
         owner = null;
         visual = null;
         insertionOwner = null;
@@ -134,19 +141,53 @@ public final class BeltPickupTarget {
         insertionHit = target.point();
     }
 
-    public static pureneko.conveyor_belt_plus.blocks.BeltLink.Key surface() {
+    public static BeltLink.Key surface() {
         var client = Minecraft.getInstance();
         if (insertionOwner == null || frameWorld != client.level || remote || client.screen != null
                 || client.player == null || client.player.isSpectator() || !client.player.getAbilities().mayBuild
                 || System.nanoTime() - frameTime > 250_000_000L) return null;
-        return new pureneko.conveyor_belt_plus.blocks.BeltLink.Key(insertionOwner, insertionPort);
+        return new BeltLink.Key(insertionOwner, insertionPort);
+    }
+
+    private static boolean paintGesture(ItemStack stack, boolean whole) {
+        return (insertionOwner != null || owner != null) && BeltDye.canPaint(stack)
+                && (whole || Screen.hasShiftDown() || !remote && Minecraft.getInstance().player.isShiftKeyDown());
+    }
+
+    private static BeltDyeNetworking.Request paintRequest(Minecraft client, Vec3 origin, boolean whole) {
+        var player = client.player;
+        if (insertionOwner == null || client.getConnection() == null || !player.getAbilities().mayBuild
+                || player.containerMenu != player.inventoryMenu || lastRequest == player.tickCount
+                || System.nanoTime() - frameTime > 250_000_000L
+                || !BeltPickup.unobstructed(player, origin, insertionHit)) return null;
+        lastRequest = player.tickCount;
+        return new BeltDyeNetworking.Request(new BeltLink.Key(insertionOwner, insertionPort), whole);
+    }
+
+    public static void tickUse(Minecraft client) {
+        if (!client.options.keyUse.isDown() || client.screen != null || client.level != frameWorld) painting = false;
     }
 
     public static void interact(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         if (!event.isUseItem() || client.level != frameWorld || client.player == null || remote
-                || client.screen != null || client.player.isSpectator()
-                || System.nanoTime() - frameTime > 250_000_000L) return;
+                || client.screen != null || client.player.isSpectator()) return;
+        // Capture both hands and held-use repeats. A rejected wash must never place water,
+        // and spending the last dye must not turn this press into a cargo pickup.
+        boolean whole = Screen.hasControlDown();
+        if (painting || paintGesture(client.player.getMainHandItem(), whole)) {
+            event.setCanceled(true);
+            event.setSwingHand(false);
+            if (painting || event.getHand() != InteractionHand.MAIN_HAND) return;
+            painting = true;
+            var request = paintRequest(client, eye, whole);
+            if (request != null) {
+                PacketDistributor.sendToServer(request);
+                event.setSwingHand(true);
+            }
+            return;
+        }
+        if (System.nanoTime() - frameTime > 250_000_000L) return;
         // A stand's top sits inside the rendered belt. Let the stand receive
         // the click so continuing a line cannot accidentally ship the new belt.
         if (aimingAtStand(client)) return;
@@ -194,7 +235,7 @@ public final class BeltPickupTarget {
     public static UpgradeTarget currentUpgrade() {
         var client = Minecraft.getInstance();
         if (eye == null || insertionOwner == null || client.level != frameWorld || client.player == null
-                || !(remote ? net.minecraft.client.gui.screens.Screen.hasShiftDown() : client.player.isShiftKeyDown()) || !client.player.getAbilities().mayBuild || client.player.isSpectator()
+                || !(remote ? Screen.hasShiftDown() : client.player.isShiftKeyDown()) || !client.player.getAbilities().mayBuild || client.player.isSpectator()
                 || !remote && client.screen != null || System.nanoTime() - frameTime > 250_000_000L
                 || !(heldForInsertion.getItem() instanceof pureneko.conveyor_belt_plus.items.BeltItem belt)
                 || aimingAtStand(client)) return null;
@@ -202,6 +243,19 @@ public final class BeltPickupTarget {
         var access = node == null ? null : node.pickupAccess(insertionPort);
         return access != null && pureneko.conveyor_belt_plus.util.TierUpgrade.isUpgrade(access.tier(), belt.getBeltTier())
                 ? new UpgradeTarget(insertionOwner, insertionPort, access.data(), access.tier(), belt.getBeltTier()) : null;
+    }
+
+    public static boolean paintRemote(Vec3 origin, Vec3 direction, ItemStack selected, boolean storage) {
+        var client = Minecraft.getInstance();
+        boolean whole = Screen.hasControlDown();
+        if (!remote || client.level != frameWorld || client.player == null || client.player.isSpectator()
+                || !paintGesture(selected, whole)) return false;
+        if (origin.distanceToSqr(eye) <= .01 && direction.dot(end.subtract(eye).normalize()) >= .9999) {
+            var request = paintRequest(client, origin, whole);
+            if (request != null) PacketDistributor.sendToServer(new BeltDyeNetworking.Remote(
+                    request, origin, direction, selected.copyWithCount(1), storage));
+        }
+        return true; // Do not fall through to RTS item insertion or water placement.
     }
 
     public static boolean putRemote(Vec3 origin, Vec3 direction, net.minecraft.world.item.ItemStack selected) {

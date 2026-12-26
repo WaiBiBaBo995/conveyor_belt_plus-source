@@ -6,11 +6,14 @@ repositories {
     maven { url 'https://api.modrinth.com/maven' }
     maven { url 'https://maven.ryanhcode.dev/releases' }
 }
+// Optional local production jar for integration tests, never bundled in the release.
+def dyeDepotJar = providers.gradleProperty('dyeDepotJar')
 dependencies {
+    if (dyeDepotJar.isPresent()) modRuntimeOnly files(rootProject.file(dyeDepotJar.get()))
     minecraft "net.minecraft:minecraft:$rootProject.minecraft_version"
     mappings loom.officialMojangMappings()
-    // RTS 1.1.7 requires NeoForge >=21.1.221. Keep the baseline build while testing its integration on a supported loader.
-    def neoVersion = providers.gradleProperty('withRts').getOrElse('false').toBoolean()
+    // RTS 1.1.7 needs 21.1.221+, Dye Depot 2.1.3 needs 21.1.209+. Keep the release baseline.
+    def neoVersion = dyeDepotJar.isPresent() || providers.gradleProperty('withRts').getOrElse('false').toBoolean()
             ? rootProject.rts_test_neoforge_version : rootProject.neoforge_version
     neoForge "net.neoforged:neoforge:$neoVersion"
     modCompileOnly "mezz.jei:jei-$rootProject.minecraft_version-common-api:$rootProject.jei_version"
@@ -41,6 +44,7 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = 'UTF-8'
 }
+def gameTestDirectory = dyeDepotJar.isPresent() ? 'build/run-gametest-dye-depot' : 'build/run-gametest-conveyor-belt-plus'
 loom {
     mods { conveyor_belt_plus { sourceSet sourceSets.main } }
     runs {
@@ -51,7 +55,8 @@ loom {
         gameTest {
             server()
             source sourceSets.test
-            runDir 'build/run-gametest-conveyor-belt-plus'
+            runDir gameTestDirectory
+            if (dyeDepotJar.isPresent()) property 'conveyor.testDyeDepot', 'true'
             property 'neoforge.gameTestServer', 'true'
             property 'neoforge.enabledGameTestNamespaces', 'conveyor_belt_plus'
             mods {
@@ -155,6 +160,7 @@ if (providers.gradleProperty('lineClientSmoke').getOrElse('false').toBoolean()) 
         source sourceSets.test
         runDir 'run-line-smoke'
         property 'conveyor.mountFixture', providers.gradleProperty('lineMountSmoke').getOrElse('false')
+        property 'conveyor.paintFixture', providers.gradleProperty('linePaintSmoke').getOrElse('false')
         property 'conveyor.legacyFixture', providers.gradleProperty('lineLegacyWorld').isPresent().toString()
         mods { conveyor_belt_plus { sourceSet sourceSets.main; sourceSet sourceSets.test } }
     }
@@ -222,12 +228,12 @@ if (providers.gradleProperty('rtsClientSmoke').getOrElse('false').toBoolean()) {
 // A loader dependency failure can exit with code zero before running a single test.
 tasks.named('runGameTest') {
     doFirst {
-        def log=file('build/run-gametest-conveyor-belt-plus/logs/latest.log')
+        def log=file("$gameTestDirectory/logs/latest.log")
         log.parentFile.mkdirs()
         if(log.exists())log.text=''
     }
     doLast {
-        def log=file('build/run-gametest-conveyor-belt-plus/logs/latest.log')
+        def log=file("$gameTestDirectory/logs/latest.log")
         if(!log.isFile() || !(log.getText('UTF-8') =~ /All \d+ required tests passed/))
             throw new GradleException('NeoForge GameTest did not complete successfully; inspect the test server log.')
     }

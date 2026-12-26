@@ -103,18 +103,6 @@ public final class BeltRemoval {
         return new Segment(link, owner, end, data, points, left, right);
     }
 
-    /** Only a support can be a continuation. A co-located chute owns distinct ports. */
-    private static boolean follow(Level level, ConveyorNode node, ArrayDeque<BeltLink.Key> todo) {
-        if (!(node instanceof ConveyorSupportBlockEntity stand)) return true;
-        for (var route : stand.getRoutes()) todo.add(new BeltLink.Key(stand.getBlockPos(), route.getPort()));
-        for (var entry : stand.inputs().entrySet()) {
-            var key = BeltLink.input(level, entry.getValue(), stand.getBlockPos(), entry.getKey());
-            if (key == null) return false;
-            todo.add(key);
-        }
-        return true;
-    }
-
     private static Map<BeltLink.Key, Segment> plan(Level world, BeltLink.Key start, double at, boolean whole) {
         var planned = new LinkedHashMap<BeltLink.Key, Segment>();
         var todo = new ArrayDeque<BeltLink.Key>();
@@ -127,7 +115,7 @@ public final class BeltRemoval {
             var part = section(world, link, at, whole, false);
             if (part == null) return null;
             planned.put(key, part);
-            if (whole && (!follow(world, part.owner, todo) || !follow(world, part.end, todo))) return null;
+            if (whole && (!BeltLink.follow(world, part.owner, todo) || !BeltLink.follow(world, part.end, todo))) return null;
         }
         return planned;
     }
@@ -209,7 +197,8 @@ public final class BeltRemoval {
         }).toList();
         var remaining = part.points.stream().filter(p -> p.units > a.units && p.units < b.units)
                 .map(Boundary::pos).toList();
-        var receipt = new BeltMounts(b.units - a.units, braces, List.of(), remaining, shape.slice(a.progress, b.progress));
+        var receipt = new BeltMounts(b.units - a.units, braces, List.of(), remaining,
+                shape.slice(a.progress, b.progress), old.paint().slice(a.progress, b.progress));
         var inlet = b.travel.getOpposite();
         if (!a.node.connectPlanned(a.travel, b.pos, inlet, List.of(), part.link.tier(), receipt))
             throw new IllegalStateException("Reserved conveyor port changed during cut at " + a.pos);

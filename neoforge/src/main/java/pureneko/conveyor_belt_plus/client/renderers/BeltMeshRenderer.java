@@ -20,6 +20,10 @@ public final class BeltMeshRenderer {
     private static final ResourceLocation[] TEXTURES = {
             texture(1), texture(2), texture(3)
     };
+    private static final ResourceLocation[] PAINT_ATLASES = {
+            ConveyorBeltPlus.id("dynamic/belt_1"), ConveyorBeltPlus.id("dynamic/belt_2"),
+            ConveyorBeltPlus.id("dynamic/belt_3")
+    };
 
     private BeltMeshRenderer() {}
 
@@ -30,8 +34,16 @@ public final class BeltMeshRenderer {
     public static void draw(Level world, ChuteBeltRenderer.Quad[] quads, PoseStack matrices,
                             MultiBufferSource consumers, int tier, int frame, int overlay,
                             int color, boolean preview, boolean vertical) {
+        draw(world, quads, matrices, consumers, tier, frame, overlay, color, preview, vertical, false);
+    }
+
+    static void draw(Level world, ChuteBeltRenderer.Quad[] quads, PoseStack matrices,
+                     MultiBufferSource consumers, int tier, int frame, int overlay,
+                     int color, boolean preview, boolean vertical, boolean painted) {
         if (quads == null) return;
-        var texture = TEXTURES[Math.clamp(tier, 1, 3) - 1];
+        int index = Math.clamp(tier, 1, 3) - 1;
+        var texture = painted ? BeltPaintTexture.atlas(TEXTURES[index], PAINT_ATLASES[index]) : TEXTURES[index];
+        float scale = painted ? .5f : 1;
         var consumer = consumers.getBuffer(preview ? RenderType.entityTranslucent(texture)
                 : RenderType.entityCutoutNoCull(texture));
         var camera = Minecraft.getInstance().getCameraEntity();
@@ -44,18 +56,22 @@ public final class BeltMeshRenderer {
                     quad.worldPos().getX(), quad.worldPos().getY(), quad.worldPos().getZ()) > 96 * 96) continue;
             int light = preview ? LightTexture.FULL_BRIGHT
                     : ChuteBeltRenderer.lightAt(world, quad.worldPos());
-            vertex(consumer, entry, quad.a(), frame, light, overlay, color);
-            vertex(consumer, entry, quad.b(), frame, light, overlay, color);
-            vertex(consumer, entry, quad.c(), frame, light, overlay, color);
-            vertex(consumer, entry, quad.d(), frame, light, overlay, color);
+            boolean dyed = painted && quad.dye() >= 0;
+            int tint = dyed ? 0xff000000 | quad.dye() : color;
+            float offset = dyed ? .5f : 0;
+            vertex(consumer, entry, quad.a(), frame, light, overlay, tint, scale, offset);
+            vertex(consumer, entry, quad.b(), frame, light, overlay, tint, scale, offset);
+            vertex(consumer, entry, quad.c(), frame, light, overlay, tint, scale, offset);
+            vertex(consumer, entry, quad.d(), frame, light, overlay, tint, scale, offset);
         }
         matrices.popPose();
     }
 
     private static void vertex(VertexConsumer consumer, PoseStack.Pose entry,
-                               ChuteBeltRenderer.Vertex vertex, int frame, int light, int overlay, int color) {
+                               ChuteBeltRenderer.Vertex vertex, int frame, int light, int overlay, int color,
+                               float scale, float offset) {
         consumer.addVertex(entry.pose(), vertex.x(), vertex.y(), vertex.z())
-                .setColor(color).setUv(BeltMaterials.u(vertex.u()), BeltMaterials.v(vertex.v(), frame))
+                .setColor(color).setUv(BeltMaterials.u(vertex.u()) * scale + offset, BeltMaterials.v(vertex.v(), frame))
                 .setOverlay(overlay).setLight(light).setNormal(entry, 0, 1, 0);
     }
 }

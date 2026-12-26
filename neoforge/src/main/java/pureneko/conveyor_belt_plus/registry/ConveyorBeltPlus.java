@@ -36,6 +36,7 @@ public final class ConveyorBeltPlus {
         modBus.addListener(pureneko.conveyor_belt_plus.network.BeltUpgradeNetworking::register);
         modBus.addListener(pureneko.conveyor_belt_plus.network.RtsActionNetworking::register);
         modBus.addListener(pureneko.conveyor_belt_plus.network.RtsNetworking::register);
+        modBus.addListener(pureneko.conveyor_belt_plus.network.BeltDyeNetworking::register);
     }
 
     public static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath(MOD_ID, path); }

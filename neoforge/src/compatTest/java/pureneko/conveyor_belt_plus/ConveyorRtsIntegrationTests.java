@@ -25,6 +25,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import pureneko.conveyor_belt_plus.blocks.*;
+import pureneko.conveyor_belt_plus.compat.rts.RtsActions;
 import pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts;
 import pureneko.conveyor_belt_plus.compat.rts.RtsCompat;
 import pureneko.conveyor_belt_plus.util.SplineUtil;
@@ -329,6 +330,60 @@ public final class ConveyorRtsIntegrationTests {
         RtsAPI.get().interaction().interactTarget(player, -1, pos, face, hit.x, hit.y, hit.z,
                 com.rtsbuilding.rtsbuilding.network.builder.C2SRtsInteractPayload.SOURCE_PIN_ITEM,
                 (byte) 0, "conveyor_belt_plus:advanced_belt", eye.x, eye.y, eye.z, ray.x, ray.y, ray.z);
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void rtsPaintOccupiedBelt(GameTestHelper ctx) {
+        var world = ctx.getLevel();
+        boolean progression = Config.ENABLE_SURVIVAL_PROGRESSION.get();
+        var player = new FakePlayer(world, new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "ConveyorRTSDye"));
+        try {
+            Config.ENABLE_SURVIVAL_PROGRESSION.set(false);
+            player.setGameMode(GameType.SURVIVAL);
+            var start = ctx.absolutePos(new BlockPos(2, 2, 3));
+            var end = start.east(10);
+            var source = BeltBuildTests.chute(ctx, start, Direction.EAST);
+            var target = BeltBuildTests.chute(ctx, end, Direction.WEST);
+            ctx.assertTrue(source.connectOutgoing(Direction.EAST, end, Direction.WEST, java.util.List.of(), 1), "dye route");
+            target.markTargeted(start);
+            var key = new BeltLink.Key(start, Direction.EAST);
+            var cargo = new ChuteBlockEntity.BeltItem(.5f, 732, new ItemStack(Items.DIAMOND, 9));
+            source.pickupAccess(Direction.EAST).items().add(cargo);
+            var storagePos = ctx.absolutePos(new BlockPos(7, 2, 13));
+            world.setBlockAndUpdate(storagePos, Blocks.CHEST.defaultBlockState());
+            var storage = (ChestBlockEntity) world.getBlockEntity(storagePos);
+            var dye = new ItemStack(Items.BLUE_DYE);
+            var water = new ItemStack(Items.WATER_BUCKET);
+            storage.setItem(0, dye.copyWithCount(2));
+            storage.setItem(1, water.copy());
+            player.setPosRaw(storagePos.getX() + .5, storagePos.getY() + 1, storagePos.getZ() + .5);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK, 7));
+            RtsCameraManager.start(player, true);
+            var api = RtsAPI.get();
+            api.bindings().setBdNetworkEnabled(player, false);
+            api.bindings().linkStorage(player, storagePos, (byte) 0);
+            var eye = RtsCameraManager.getCameraPosition(player);
+            var ray = SplineUtil.getPositionOnSpline(source.getBeltData(), .5).subtract(eye).normalize();
+            ctx.assertFalse(RtsActions.paint(player, key, true, eye.add(10, 0, 0), ray, dye, true), "invalid camera");
+            ctx.assertFalse(RtsActions.paint(player, key, true, eye, ray, new ItemStack(Items.RED_DYE), true),
+                    "a preview cannot create missing dyes");
+            ctx.assertTrue(RtsActions.paint(player, key, false, eye, ray, dye, true), "paint occupied belt");
+            ctx.assertFalse(RtsActions.paint(player, key, true, eye, ray, dye, true), "same color is a no-op");
+            ctx.assertTrue(storage.countItem(Items.BLUE_DYE) == 1 && !key.resolve(world).mounts().paint().isEmpty(),
+                    "only the successful operation spends dye");
+            ctx.assertTrue(RtsActions.paint(player, key, true, eye, ray, water, true), "wash the entire belt");
+            ctx.assertTrue(storage.getItem(1).is(Items.WATER_BUCKET) && key.resolve(world).mounts().paint().isEmpty(),
+                    "washing leaves water in its slot");
+            ctx.assertTrue(player.getMainHandItem().is(Items.STICK) && player.getMainHandItem().getCount() == 7
+                    && !player.isShiftKeyDown(), "restore hand and modifier");
+            ctx.assertTrue(source.pickupAccess(Direction.EAST).items().getFirst() == cargo
+                    && cargo.stack.getCount() == 9, "the parcel stays on the belt");
+            ctx.succeed();
+        } finally {
+            RtsBeltDrafts.reset(player);
+            RtsCameraManager.stopIfActive(player);
+            Config.ENABLE_SURVIVAL_PROGRESSION.set(progression);
+        }
     }
 
     @GameTest(template="empty", templateNamespace=ConveyorBeltPlus.MOD_ID, timeoutTicks=200)

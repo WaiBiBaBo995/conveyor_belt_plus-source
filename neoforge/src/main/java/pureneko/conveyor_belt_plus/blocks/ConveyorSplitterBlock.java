@@ -3,6 +3,7 @@ package pureneko.conveyor_belt_plus.blocks;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import pureneko.conveyor_belt_plus.config.ConveyorConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.player.Player;
@@ -24,6 +25,11 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** A four-sided logistics splitter with a single-item-type cache. */
 public class ConveyorSplitterBlock extends HorizontalDirectionalBlock implements EntityBlock {
+
+    @Override protected float getDestroyProgress(BlockState state, Player player, BlockGetter world, BlockPos pos) {
+        return super.getDestroyProgress(state, player, world, pos)
+                * ConveyorConfig.miningScale(state.getDestroySpeed(world, pos), ConveyorConfig.SPLITTER_HARDNESS);
+    }
 
     private static final VoxelShape SHAPE = Shapes.or(
             Shapes.box(3 / 16f, 19 / 16f, 3 / 16f, 13 / 16f, 20 / 16f, 13 / 16f),

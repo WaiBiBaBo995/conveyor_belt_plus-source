@@ -4,9 +4,7 @@ import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.AABB;
 import pureneko.conveyor_belt_plus.registry.BlockContent;
 import pureneko.conveyor_belt_plus.util.BeltHitPath;
 
@@ -14,14 +12,13 @@ import pureneko.conveyor_belt_plus.util.BeltHitPath;
 public final class BeltMining {
     private BeltMining() {}
     private record Work(BeltLink link, boolean whole, BlockPos hit, ItemStack tool,
-                        long tick, float progress, ChuteBlockEntity.BeltData data) {}
+                        long tick, double progress, ChuteBlockEntity.BeltData data) {}
     private static final WeakHashMap<Player, Work> digging = new WeakHashMap<>();
 
     public static void cancel(Player player) { digging.remove(player); }
 
     public static float speed(Player player, BlockPos hit) {
-        return player.isCreative() ? 1 : BlockContent.CONVEYOR_SUPPORT_BLOCK.get().defaultBlockState()
-                .getDestroyProgress(player, player.level(), hit);
+        return player.isCreative() ? 1 : BlockContent.CONVEYOR_SUPPORT_BLOCK.get().beltProgress(player, hit);
     }
 
     public static BeltHitPath.Hit trace(Player player, ChuteBlockEntity.BeltData data) {
@@ -29,10 +26,7 @@ public final class BeltMining {
                 || player.isUsingItem() || player.containerMenu != player.inventoryMenu) return null;
         var eye = player.getEyePosition();
         var end = eye.add(player.getLookAngle().scale(player.blockInteractionRange()));
-        var ray = data.interactionPath().raycast(eye, end);
-        if (ray == null || !BeltPickup.unobstructed(player, eye, ray.point())) return null;
-        return ProjectileUtil.getEntityHitResult(player, eye, end, new AABB(eye, end).inflate(1),
-                entity -> !entity.isSpectator() && entity.isPickable(), eye.distanceToSqr(ray.point())) == null ? ray : null;
+        return data.interactionPath().visibleHit(player, eye, end);
     }
 
     public static boolean hold(Player player, BeltLink.Key key, boolean whole) {
@@ -51,7 +45,7 @@ public final class BeltMining {
                 && previous.data == access.data() && previous.hit.equals(hit)
                 && ItemStack.isSameItemSameComponents(previous.tool, held);
         if (same && previous.tick == now) return false;
-        float progress = (same && now - previous.tick <= 2 ? previous.progress : 0) + speed(player, hit);
+        double progress = (same && now - previous.tick <= 2 ? previous.progress : 0) + speed(player, hit);
         if (progress < 1) {
             digging.put(player, new Work(link, whole, hit, held.copy(), now, progress, access.data()));
             return false;

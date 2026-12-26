@@ -188,6 +188,15 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         return sourceBeltPos == null ? Map.of() : Map.of(inlet(), sourceBeltPos);
     }
 
+    public BeltPaint getBeltPaint() { return mounts.paint(); }
+
+    @Override public void setBeltPaint(Direction port, BeltPaint paint) {
+        if (outgoingBeltTier(port) == 0 || paint.equals(mounts.paint())) return;
+        mounts = mounts.withPaint(paint);
+        renderedModel = null;
+        syncSettings();
+    }
+
     @Override public void installMounts(Direction port, BeltMounts receipt) {
         if (outgoingBeltTier(port) == 0) return;
         mounts = receipt;
@@ -453,7 +462,9 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             support.loadWithComponents(data, registryLookup);
         } else support = null;
         var previousShape = mounts.shape();
+        var previousPaint = mounts.paint();
         mounts = BeltMounts.read(nbt);
+        if (!previousPaint.equals(mounts.paint())) renderedModel = null;
         lastTargetedTime = nbt.getLong("lastTargetedTime");
         var oldTarget = target;
         var oldFacing = targetFacing;

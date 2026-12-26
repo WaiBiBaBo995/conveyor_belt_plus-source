@@ -1,5 +1,6 @@
 package pureneko.conveyor_belt_plus.blocks;
 
+import java.util.ArrayDeque;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -36,6 +37,18 @@ public record BeltLink(Key key, BlockPos target, Direction inlet, int tier, Belt
         if (node != null) node.disconnectInput(inlet, key.owner());
         for (var packet : cargo) refund.accept(packet.stack);
         refund.accept(belts());
+    }
+
+    /** Only a support can be a continuation. A co-located chute owns distinct ports. */
+    static boolean follow(Level level, ConveyorNode node, ArrayDeque<BeltLink.Key> todo) {
+        if (!(node instanceof ConveyorSupportBlockEntity stand)) return true;
+        for (var route : stand.getRoutes()) todo.add(new BeltLink.Key(stand.getBlockPos(), route.getPort()));
+        for (var entry : stand.inputs().entrySet()) {
+            var key = BeltLink.input(level, entry.getValue(), stand.getBlockPos(), entry.getKey());
+            if (key == null) return false;
+            todo.add(key);
+        }
+        return true;
     }
 
     public static Key input(Level world, BlockPos owner, BlockPos target, Direction inlet) {

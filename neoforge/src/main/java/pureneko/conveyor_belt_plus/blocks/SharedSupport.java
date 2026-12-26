@@ -152,13 +152,18 @@ public final class SharedSupport {
         return true;
     }
 
+    static BlockHitResult targetedPart(Player player, BlockPos pos) {
+        var hit = player.pick(player.blockInteractionRange(), 1, false);
+        return hit instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK
+                && block.getBlockPos().equals(pos) ? block : null;
+    }
+
     static boolean destroy(Level world, BlockPos pos, BlockState state, Player player) {
         // The client cannot predict the nested NBT or the route handoff. Wait for the server's state.
         if (world.isClientSide || !(world.getBlockEntity(pos) instanceof ChuteBlockEntity chute)
                 || chute.support() == null) return false;
-        var hit = player.pick(player.blockInteractionRange(), 1, false);
-        if (!(hit instanceof BlockHitResult block) || block.getType() != HitResult.Type.BLOCK
-                || !block.getBlockPos().equals(pos)) return false;
+        var hit = targetedPart(player, pos);
+        if (hit == null) return false;
         var stand = chute.support();
         if (!hitSupport(world, pos, hit.getLocation())) return removeChute(world, pos, chute, stand);
         removeStand(world, chute, stand);

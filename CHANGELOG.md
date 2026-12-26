@@ -1,3 +1,55 @@
+# Conveyor Belt Plus 3.9.1 · NeoForge 1.21.1
+
+## 中文
+
+### 给传送带分段染色
+
+主手拿染料，瞄准已铺好的传送带。普通右键仍然投料，换成水桶后可以用同样的组合键洗色，桶里的水会保留。
+
+| 操作 | 影响范围 |
+| --- | --- |
+| Shift ＋ 右键 | 只改变瞄准的一段。手动转向架、自动支架和线路端点都能作为分界。 |
+| Ctrl ＋ 右键 | 沿线路向两端染色或洗色，穿过续接支架，遇到接口、分流器或线路末端就停止。交叉但未连接的带子互不影响。 |
+
+- **每次成功改色消耗 1 个染料**，整线也只用 1 个。重复染成相同颜色或在创造模式下操作都不消耗染料。染整线时，请确保沿线区块已加载。
+- 带面中间约三分之二会变色，保留滚动纹理和两侧的等级色。颜色只用于标记线路，不影响运输速度或分流规则。
+- 支持原版 16 色。可选安装 [Dye Depot](https://modrinth.com/mod/dye-depot) 再增加 16 色。移除该模组后，已染好的传送带仍会保留颜色。
+- 升级、重新读档和局部拆除后，留下的带面会保色。回收的传送带恢复为对应等级的普通物品，可正常堆叠。
+
+### 挖掘时间与升级
+
+九种接口和分流器的默认硬度提高到 **3.0**，传送带和支架提高到 **2.0**。工具和附魔仍能加快挖掘，创造模式仍可瞬间拆除。手动转向架能分隔颜色，普通挖带仍跳过只用于转向的支架。
+
+服主可在 `config/conveyor_belt_plus.toml` 或世界目录下的 `serverconfig/conveyor_belt_plus.toml` 的 `[mining]` 下分别调整 `chute_hardness`（接口）、`splitter_hardness`（分流器）、`belt_hardness`（带面）和 `support_hardness`（支架）。范围为 0.1 至 64，数值越大，挖掘越慢。
+
+升级前请备份世界和配置，客户端和服务端一起换用 3.9.1。本版使用 Java 21。若安装 [Dye Depot 2.1.3](https://modrinth.com/mod/dye-depot/version/CLaWmYU6)，请使用 **NeoForge 21.1.209 或更高版本**。
+
+## English
+
+### Dye a section or a whole line
+
+Hold a dye in your main hand and aim at an installed belt. A normal right-click still loads cargo. Use the same shortcuts with a water bucket to wash off the color without emptying the bucket.
+
+| Control | What changes |
+| --- | --- |
+| Shift + right-click | The section you point at. Manual turn guides, automatic supports and endpoints all mark section boundaries. |
+| Ctrl + right-click | The connected line in both directions. Color passes through joins and stops at an interface, splitter or open end. Belts that simply cross stay separate. |
+
+- **One dye per color change**, even for a whole line. Applying the same color again costs nothing. Creative mode uses no dye. Keep the chunks along the line loaded when coloring the whole route.
+- The moving tread takes the color across the middle two thirds of the belt. The animated texture and tier-colored edges stay visible. Color has no effect on speed or routing.
+- All 16 vanilla dyes work. Install [Dye Depot](https://modrinth.com/mod/dye-depot) for 16 more. Existing belts keep their colors if you remove Dye Depot.
+- Colors survive upgrades and world reloads. When you remove a section, the remaining belt keeps its colors. Recovered belts stack with ordinary belts of the same tier.
+
+### Mining and upgrading
+
+Default hardness increases to **3.0** for all nine interfaces and the splitter, and **2.0** for belts and supports. Tools and enchantments still speed up mining. Creative mode still breaks parts instantly. A turn-only guide separates colors but does not split a belt when mining.
+
+Server owners can change `chute_hardness`, `splitter_hardness`, `belt_hardness` and `support_hardness` independently under `[mining]` in `config/conveyor_belt_plus.toml` or the per-world override at `serverconfig/conveyor_belt_plus.toml`. Each accepts values from 0.1 to 64. Higher values take longer to mine.
+
+Back up your world and configuration, then update both the client and server to 3.9.1. Use Java 21. [Dye Depot 2.1.3](https://modrinth.com/mod/dye-depot/version/CLaWmYU6) requires **NeoForge 21.1.209 or later**.
+
+---
+
 # Changelog （English）
 
 ## 3.9.0 — Section mining, interfaces and splitter valves (2026-12-22)

@@ -19,6 +19,10 @@ public final class ConveyorConfig {
     public static final ModConfigSpec.DoubleValue MINIMUM_BELT_ANGLE;
     public static final ModConfigSpec.DoubleValue MINIMUM_BELT_TURN_RADIUS;
     public static final ModConfigSpec.IntValue MAX_SPAN;
+    public static final ModConfigSpec.DoubleValue CHUTE_HARDNESS;
+    public static final ModConfigSpec.DoubleValue BELT_HARDNESS;
+    public static final ModConfigSpec.DoubleValue SPLITTER_HARDNESS;
+    public static final ModConfigSpec.DoubleValue SUPPORT_HARDNESS;
 
     static {
         var builder = new ModConfigSpec.Builder();
@@ -68,6 +72,22 @@ public final class ConveyorConfig {
                         "Blocks per belt item and automatic support interval. Zero disables the limit. New routes only.")
                 .translation("config.conveyor_belt_plus.belt.max_span")
                 .defineInRange("belt.max_span", 16, 0, 1_048_576);
+        CHUTE_HARDNESS = builder.comment("各等级物品、流体和通用接口的硬度。数值越大，挖掘越慢。",
+                        "All tiers of item, fluid and universal chutes. Higher hardness takes longer to mine.")
+                .translation("config.conveyor_belt_plus.mining.chute_hardness")
+                .defineInRange("mining.chute_hardness", 3.0, 0.1, 64.0);
+        BELT_HARDNESS = builder.comment("传送带带面的硬度。数值越大，挖掘越慢。",
+                        "Belt surface. Higher hardness takes longer to mine.")
+                .translation("config.conveyor_belt_plus.mining.belt_hardness")
+                .defineInRange("mining.belt_hardness", 2.0, 0.1, 64.0);
+        SPLITTER_HARDNESS = builder.comment("物流分流器的硬度。数值越大，挖掘越慢。",
+                        "Splitter. Higher hardness takes longer to mine.")
+                .translation("config.conveyor_belt_plus.mining.splitter_hardness")
+                .defineInRange("mining.splitter_hardness", 3.0, 0.1, 64.0);
+        SUPPORT_HARDNESS = builder.comment("传送带支架的硬度。数值越大，挖掘越慢。",
+                        "Belt support. Higher hardness takes longer to mine.")
+                .translation("config.conveyor_belt_plus.mining.support_hardness")
+                .defineInRange("mining.support_hardness", 2.0, 0.1, 64.0);
         SPEC = builder.build();
     }
 
@@ -75,6 +95,12 @@ public final class ConveyorConfig {
     private static <T> T value(ModConfigSpec.ConfigValue<T> entry) {
         // Tooltips may render at the title screen, before a SERVER config is available.
         return SPEC.isLoaded() ? entry.get() : entry.getDefault();
+    }
+    /** Preserve vanilla tool, enchantment and event modifiers when applying the synced server hardness. */
+    public static float miningScale(float baseHardness, ModConfigSpec.DoubleValue entry) {
+        double hardness = value(entry);
+        if (!Double.isFinite(hardness) || hardness <= 0) hardness = entry.getDefault();
+        return baseHardness / (float) hardness;
     }
     public static float beltSpeed(int tier) {
         var entry = SPEEDS[Math.clamp(tier, 1, 3) - 1];

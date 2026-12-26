@@ -4,6 +4,8 @@ import com.mojang.serialization.MapCodec;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Objects;
+import pureneko.conveyor_belt_plus.config.ConveyorConfig;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -22,6 +24,18 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class ConveyorSupportBlock extends HorizontalDirectionalBlock implements EntityBlock {
+
+    @Override protected float getDestroyProgress(BlockState state, Player player, BlockGetter world, BlockPos pos) {
+        return super.getDestroyProgress(state, player, world, pos)
+                * ConveyorConfig.miningScale(state.getDestroySpeed(world, pos), ConveyorConfig.SUPPORT_HARDNESS);
+    }
+
+    // A belt uses the support's tool rules but has its own independent hardness.
+    float beltProgress(Player player, BlockPos pos) {
+        var state = defaultBlockState();
+        return super.getDestroyProgress(state, player, player.level(), pos)
+                * ConveyorConfig.miningScale(state.getDestroySpeed(player.level(), pos), ConveyorConfig.BELT_HARDNESS);
+    }
 
     @Override protected net.minecraft.world.level.block.RenderShape getRenderShape(BlockState state) {
         return net.minecraft.world.level.block.RenderShape.ENTITYBLOCK_ANIMATED;

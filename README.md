@@ -1,6 +1,6 @@
 # Conveyor Belt Plus （English）
 
-Conveyor Belt Plus 3.9.0 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
+Conveyor Belt Plus 3.9.1 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
 
 JEI, Jade and RTS Building are optional. Replace the previous jar rather than installing two versions together, and back up existing worlds before upgrading.
 
@@ -11,7 +11,30 @@ Conveyor Belt Plus contains adapted code and behavior derived from [SimpleBelts]
 The upstream CC BY 4.0 license includes its warranty disclaimer. Project-original material remains available under the MIT License in `LICENSE`; the attribution and license terms above continue to apply to the adapted SimpleBelts material.
 
 
-## Building and removing lines in 3.9.0
+## 3.9.1 Belt dyeing and mining
+
+Hold a dye in your main hand and aim at the moving tread. Right-click still loads cargo. Shift + right-click dyes the span between two adjacent supports, including turn guides and automatic supports. Ctrl + right-click follows both directions through continuations until an interface, splitter or open end. A crossing does not join two lines. Keep the route loaded. Use the same gestures with a water bucket to wash without placing or consuming water.
+
+A change costs one dye, even for a whole line. Repeated colors and creative mode cost nothing. The central two thirds take the color. Tier trim and transport behavior are unchanged. Colors survive upgrades, saves and partial cuts. Recovered belts stack normally. [Dye Depot](https://modrinth.com/mod/dye-depot) adds 16 optional colors to the 16 vanilla dyes. Stored colors survive its removal.
+
+The four mining hardness settings in `conveyor_belt_plus.toml` accept 0.1 to 64. Higher values slow mining. Tools, effects and enchantments still apply.
+
+```toml
+[mining]
+chute_hardness = 3.0
+belt_hardness = 2.0
+splitter_hardness = 3.0
+support_hardness = 2.0
+```
+
+Use an official Dye Depot 2.1.3 jar with NeoForge 21.1.209+ for the optional dye test. The test verifies all 32 registered dyes in a separate world. To check client rendering, first run the base GameTest task without optional mods.
+
+```powershell
+.\gradlew.bat :neoforge:runGameTest "-PdyeDepotJar=C:/path/to/dye-depot.jar"
+.\gradlew.bat :neoforge:runClient -PlineClientSmoke=true -PlinePaintSmoke=true
+```
+
+## Building and removing lines in 3.9.1
 
 Install the same jar on the server and all clients. Hold a belt and right-click the start, then the destination. Aim at an inventory or tank face to attach an interface, including the top and bottom for straight lifts. An existing interface or splitter port needs no additional interface. Click ordinary terrain to place a support in the adjacent space. Both open ends need their own support.
 
@@ -137,7 +160,7 @@ Create a complete source distribution, including the Gradle wrapper, resources, 
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.0-source.zip`.
+This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.1-source.zip`.
 On Linux/macOS use `./gradlew` in place of `.\gradlew.bat`. Extract the archive, enter its root
 directory and run the same build command. Java 21 and internet access to download Gradle and
 dependencies are required on a new machine. Build caches, local worlds, IDE settings, reference
@@ -148,7 +171,7 @@ Earlier notes describe those releases; current loader requirements and config fo
 
 # Conveyor Belt Plus （中文）
 
-Conveyor Belt Plus 3.9.0 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
+Conveyor Belt Plus 3.9.1 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
 
 JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同时安装两个版本，并在升级前备份现有世界。
 
@@ -158,7 +181,25 @@ Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/Simpl
 
 上游 CC BY 4.0 许可证包含其“按现状提供”的免责声明。项目原创内容继续按照本项目 `LICENSE` 中的 MIT 许可证提供；上述署名和许可证条款仍适用于改编自 SimpleBelts 的内容。
 
-## 3.9.0 铺设与回收
+## 3.9.1 传送带染色与挖掘
+
+主手拿染料瞄准已铺好的带面。普通右键依旧投料，Shift＋右键染相邻支架之间的一段，Ctrl＋右键向两端染整线。单段染色把转向架和自动支架都当作边界。整线染色穿过续接支架，在接口、分流器或线端停止，交叉的线路各自独立。请保持相关区块加载。换成水桶用相同按键清洗，不消耗水。
+
+生存模式每次改色消耗一个染料。整线只用一个，同色、清洗和创造模式不消耗。带面中间约三分之二着色，两侧边框仍显示等级，运输和过滤不受影响。升级、存读档和局部拆除后，保留的带面维持原色。拆下返还对应等级的普通传送带。原版 16 色始终可用，安装 [Dye Depot](https://modrinth.com/mod/dye-depot) 后新增 16 色，移除它后已存的带面颜色仍保留。
+
+在 `conveyor_belt_plus.toml` 中单独调整挖掘硬度，范围为 0.1～64。数值越大，挖掘越慢。工具和附魔仍然生效，创造模式照常瞬拆。
+
+```toml
+[mining]
+chute_hardness = 3.0
+belt_hardness = 2.0
+splitter_hardness = 3.0
+support_hardness = 2.0
+```
+
+联动版本为 Dye Depot 2.1.3，搭配 NeoForge 21.1.209+。客户端和服务端请同时更新至 3.9.1。
+
+## 3.9.1 铺设与回收
 
 客户端和服务端使用同一版本。手持传送带，依次右键起点和终点。点击容器、储罐或机器的可连接面会自动安装接口。直接点击设备顶面、底面可连接上下对齐的垂直带。已有接口和分流器端口无需再装接口。点击普通方块会在所点面的相邻位置放置支架，空地起点和终点都要用支架。
 
@@ -279,7 +320,7 @@ Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/Simpl
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.0-source.zip`。
+这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.1-source.zip`。
 在 Linux/macOS 上使用 `./gradlew` 代替 `.\gradlew.bat`。解压归档，进入其根目录并运行相同的构建命令。在新机器上需要 Java 21 和互联网访问以下载 Gradle 和依赖。构建缓存、本地世界、IDE 设置、参考图像、之前的归档和迁移备份会被排除。`clean` 删除生成的构建输出，包括源码分发。
 
 早期说明描述了那些版本；当前加载器要求和配置格式以上文为准。
