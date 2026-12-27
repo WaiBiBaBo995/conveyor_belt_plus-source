@@ -30,6 +30,8 @@ public final class ConveyorBeltPlusClient {
         MinecraftForge.EVENT_BUS.addListener(ConveyorBeltPlusClient::tick);
 
         MinecraftForge.EVENT_BUS.addListener(BeltPickupTarget::beginFrame);
+        MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.LOWEST, ConveyorBlockOutline::select);
+        MinecraftForge.EVENT_BUS.addListener(ConveyorBlockOutline::render);
         MinecraftForge.EVENT_BUS.addListener(BeltCargoOutline::render);
         MinecraftForge.EVENT_BUS.addListener(BeltPickupTarget::interact);
         MinecraftForge.EVENT_BUS.addListener(BeltOutlineRenderer::drawCost);

@@ -1,12 +1,16 @@
-# Conveyor Belt Plus 3.9.1 · 传送带增强
+# Conveyor Belt Plus 3.9.2 · 传送带增强
 
 **Minecraft 1.20.1 · Forge 47.4.10 · Java 17**
 
-`conveyor_belt_plus-forge-1.20.1-3.9.1.jar` · [更新日志 / Changelog](CHANGELOG.md)
+`conveyor_belt_plus-forge-1.20.1-3.9.2.jar` · [更新日志 / Changelog](CHANGELOG.md)
 
 ## 安装和升级
 
 在客户端和服务器的 `mods` 目录中安装同一份 Forge 版本。请先备份世界和配置，移除旧版本的同模组 JAR。可选集成使用 JEI 15、Jade 11 和 RTS Building 1.1.8-beta。保留 Forge 旧版物品、接口和线路存档。请勿用此版本直接打开 1.21.1 世界。
+
+## 3.9.2 渲染修复
+
+修复网络同步不均匀时货物走走停停的问题，以及瞄准接口、分流器时金属外壳沿选框透出背景的问题。运输速度和已保存的线路保持不变。详见[更新日志](CHANGELOG.md)。
 
 ## 3.9.1 传送带染色与挖掘
 
@@ -24,7 +28,7 @@ splitter_hardness = 3.0
 support_hardness = 2.0
 ```
 
-联动版本为 Dye Depot 1.3.0，搭配 Forge 47.4.10。客户端和服务端请同时更新至 3.9.1。
+联动版本为 Dye Depot 1.3.0，搭配 Forge 47.4.10。客户端和服务端请同时更新至 3.9.2。
 
 ## 操作
 
@@ -50,6 +54,10 @@ support_hardness = 2.0
 - 旧 `stacks` 迁移前先备份。各级原默认 1、4、8 都变成 64，其他组数乘以 64 一次。已有 `items` 优先。
 - `splitter.buffer_items` 默认 512。三档过滤上限默认 5、10、15。流体单批上限默认 1000、16000、64000 mB。
 
+## 3.9.2 Rendering fixes
+
+Cargo moves smoothly across uneven network updates. Targeting an interface or splitter now draws the selection outline over its frame without exposing the background. Transport rates and saved routes are unchanged. See the [changelog](CHANGELOG.md).
+
 ## 3.9.1 Belt dyeing and mining
 
 Hold a dye in your main hand and aim at the moving tread. Right-click still loads cargo. Shift + right-click dyes the span between two adjacent supports, including turn guides and automatic supports. Ctrl + right-click follows both directions through continuations until an interface, splitter or open end. A crossing does not join two lines. Keep the route loaded. Use the same gestures with a water bucket to wash without placing or consuming water.
@@ -71,12 +79,15 @@ Use a Java 17 JDK. The project uses Forge 47.4.10 for Minecraft 1.20.1. Install 
 
 ```powershell
 .\gradlew.bat build sourceZip
+.\gradlew.bat :forge:regressionTest
 .\gradlew.bat :forge:runGameTest
 .\gradlew.bat :forge:runGameTest -PwithRts=true -PwithJade=true -PwithJei=true
 .\gradlew.bat :forge:runClient -PlineClientSmoke=true -PwithJei=true
 .\gradlew.bat :forge:runClient -PlineClientSmoke=true -PlineMountSmoke=true
 .\gradlew.bat :forge:runClient -PverticalClientSmoke=true
 ```
+
+The regression suite replays delayed position updates at 30, 60, 120 and 144 FPS. The vertical client check measures parcel travel against the tread and compares block selection with and without F3+B. Screenshots are in `forge/run-vertical-smoke/vertical-screenshots/`.
 
 The installable JAR goes to `forge/build/libs/`. The complete source ZIP goes to `build/distributions/`. Dedicated tests use separate worlds for the base and integration profiles. Run the base GameTest task before the client scenarios. They copy the disposable base world and exclude player data. Set `-PlineClientLanguage=en_us` or `-PlineClientLanguage=zh_tw` to test other languages. The optional `lineLegacyWorld` fixture expects the matching Forge 3.8.0 test layout with a blocked 128-diamond batch, 21 coal in the splitter and a log tag on the source.
 

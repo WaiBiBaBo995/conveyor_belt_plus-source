@@ -191,6 +191,28 @@ public final class TransportNbtTests {
             ChuteBlockEntity.BeltItem.applySnapshot(items, new ListTag(), lookup, progressKey, stackKey,
                     111, false, 111);
             check(items.isEmpty(), "server never keeps render-only packets or duplicates their contents");
+
+            // A newly observed moving packet already carries one tick of authoritative history.
+            var last = new ChuteBlockEntity.BeltItem(.7f, 43L, new ItemStack(Items.GOLD_INGOT));
+            last.progress(.8f);
+            var penultimate = new ListTag();
+            penultimate.add(last.write(lookup, progressKey, stackKey));
+            ChuteBlockEntity.BeltItem.applySnapshot(items, penultimate, lookup, progressKey, stackKey, 118, true, 114);
+            var retiring = items.getFirst();
+            check(Math.abs(retiring.renderedProgress(117.5) - .75) < 1e-5, "first moving sample preserves previous progress");
+            ChuteBlockEntity.BeltItem.applySnapshot(items, new ListTag(), lookup, progressKey, stackKey, 120, true, 116);
+            check(Math.abs(retiring.renderedProgress(119) - .9) < 1e-5, "two-tick delivery has no endpoint stall");
+            check(!retiring.visible(120), "old segment retires at the handoff tick");
+            // A support can forward and advance the packet in the very same server tick.
+            var forwarded = new ChuteBlockEntity.BeltItem(44L, new ItemStack(Items.GOLD_INGOT));
+            forwarded.progress(.1f);
+            var nextSegment = new ListTag();
+            nextSegment.add(forwarded.write(lookup, progressKey, stackKey));
+            var downstream = new ArrayDeque<ChuteBlockEntity.BeltItem>();
+            ChuteBlockEntity.BeltItem.applySnapshot(downstream, nextSegment, lookup, progressKey, stackKey, 120, true, 116);
+            for (double time : new double[]{116, 119, 119.99, 120, 120.5}) {
+                check(retiring.visible(time) != downstream.getFirst().visible(time), "exactly one copy visible at handoff");
+            }
         }
     }
 

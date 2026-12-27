@@ -29,6 +29,7 @@ public final class ConveyorRegressionTests {
         for (String text : new String[]{"m", "minecraft:", "minecraft:logs", " "})
             check(pureneko.conveyor_belt_plus.util.TagInputHint.forText(text) == null, "typing removes placeholder rather than appending it");
         animation();
+        BeltMotionTests.run();
         transport();
         distribution();
         cappedDistribution();
