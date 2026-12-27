@@ -26,10 +26,18 @@ public final class ProgressAnimation {
         while (samples.size() > 64) samples.removeFirst();
     }
 
+    /** Interpolate from the last real update, unless the route was idle before delivery. */
+    public void finish(double tick) {
+        if (!samples.isEmpty() && tick - samples.getLast().tick > 2)
+            update(samples.getLast().value, tick - 1);
+        update(1, tick);
+    }
+
     public double value(double tick) {
         if (samples.isEmpty()) return lastValue;
         Sample previous = samples.getFirst();
         double result = previous.value;
+        int passed = 0;
         for (Sample next : samples) {
             if (tick < next.tick) {
                 double span = next.tick - previous.tick;
@@ -39,7 +47,10 @@ public final class ProgressAnimation {
             }
             result = next.value;
             previous = next;
+            passed++;
         }
+        // Presentation is monotonic. Keep the left interpolation endpoint and all future samples.
+        for (int i = 1; i < passed; i++) samples.removeFirst();
         lastValue = Math.max(lastValue, result);
         return lastValue;
     }

@@ -439,7 +439,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
         nbt.putLong("nextItemId", nextItemId);
         nbt.putLong("snapshotTick", level == null ? 0 : level.getGameTime());
         nbt.putDouble("beltDistance", visualState.distance());
-        nbt.putDouble("beltStep", level == null ? 0 : visualState.step(level.getGameTime()));
+        nbt.putDouble("beltStep", level == null ? 0 : visualState.snapshotStep(level.getGameTime()));
     }
 
     @Override
@@ -778,18 +778,20 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
                 if (stack.isEmpty()) continue;
                 long id = tag.getLong("id");
                 float progress = Math.clamp(tag.getFloat(progressKey), 0, 1);
+                float previousProgress = tag.contains("previousProgress")
+                        ? Math.clamp(tag.getFloat("previousProgress"), 0, progress) : progress;
                 var item = previous.remove(id);
                 if (item == null || !FluidPackets.sameContents(item.stack, stack)) {
                     item = new BeltItem(progress, id, stack);
-                    item.animation.reset(progress, snapshotTick);
-                    item.bornTick = progress == 0 ? snapshotTick : Double.NEGATIVE_INFINITY;
+                    item.animation.reset(previousProgress, snapshotTick - 1);
+                    item.bornTick = previousProgress == 0 ? snapshotTick : Double.NEGATIVE_INFINITY;
+                } else {
+                    item.animation.update(previousProgress, snapshotTick - 1);
                 }
                 if (FluidPackets.isPacket(stack)) FluidPackets.set(item.stack, FluidPackets.get(stack));
                 item.stack.setCount(stack.getCount()); // Partial insertion/pickup must not reset interpolation.
                 item.progress = progress;
-                item.previousProgress = tag.contains("previousProgress")
-                        ? Math.clamp(tag.getFloat("previousProgress"), 0, progress) : progress;
-                item.animation.update(item.previousProgress, snapshotTick - 1);
+                item.previousProgress = previousProgress;
                 item.animation.update(progress, snapshotTick);
                 items.addLast(item);
             }
@@ -797,8 +799,7 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
             if (client) {
                 for (var item : previous.values()) {
                     if (item.retiredTick == Double.POSITIVE_INFINITY) {
-                        item.animation.update(item.progress, snapshotTick - 1);
-                        item.animation.update(1, snapshotTick);
+                        item.animation.finish(snapshotTick);
                         item.retiredTick = snapshotTick;
                     }
                     if (item.retiredTick > renderedTick) items.addLast(item);

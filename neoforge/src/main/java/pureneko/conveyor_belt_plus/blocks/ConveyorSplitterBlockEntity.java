@@ -504,7 +504,7 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
             entry.putInt("beltTier", route.beltTier);
             if (route.mounts != BeltMounts.LEGACY) route.mounts.write(entry);
             entry.putDouble("beltDistance", route.visualState.distance());
-            entry.putDouble("beltStep", level == null ? 0 : route.visualState.step(level.getGameTime()));
+            entry.putDouble("beltStep", level == null ? 0 : route.visualState.snapshotStep(level.getGameTime()));
 
             var supports = new ListTag();
             for (var support : route.supports) {

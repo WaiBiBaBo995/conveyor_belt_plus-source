@@ -1,6 +1,6 @@
 # Conveyor Belt Plus （English）
 
-Conveyor Belt Plus 3.9.1 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
+Conveyor Belt Plus 3.9.2 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
 
 JEI, Jade and RTS Building are optional. Replace the previous jar rather than installing two versions together, and back up existing worlds before upgrading.
 
@@ -10,6 +10,10 @@ Conveyor Belt Plus contains adapted code and behavior derived from [SimpleBelts]
 
 The upstream CC BY 4.0 license includes its warranty disclaimer. Project-original material remains available under the MIT License in `LICENSE`; the attribution and license terms above continue to apply to the adapted SimpleBelts material.
 
+
+## 3.9.2 Rendering fixes
+
+Cargo moves smoothly across uneven network updates. Targeting an interface or splitter now draws the selection outline over its frame without exposing the background. Transport rates and saved routes are unchanged. See the [changelog](CHANGELOG.md).
 
 ## 3.9.1 Belt dyeing and mining
 
@@ -34,7 +38,7 @@ Use an official Dye Depot 2.1.3 jar with NeoForge 21.1.209+ for the optional dye
 .\gradlew.bat :neoforge:runClient -PlineClientSmoke=true -PlinePaintSmoke=true
 ```
 
-## Building and removing lines in 3.9.1
+## Building and removing lines
 
 Install the same jar on the server and all clients. Hold a belt and right-click the start, then the destination. Aim at an inventory or tank face to attach an interface, including the top and bottom for straight lifts. An existing interface or splitter port needs no additional interface. Click ordinary terrain to place a support in the adjacent space. Both open ends need their own support.
 
@@ -152,6 +156,8 @@ The same properties on `:neoforge:runGameTest` additionally enable the real-RTS 
 
 After `:neoforge:runGameTest`, use `:neoforge:runClient -PlineClientSmoke=true` to exercise construction, the splitter menu and removal in a disposable copy of the test world. Screenshots are saved in `neoforge/run-line-smoke/screenshots/zh_cn`. Add `-PlineClientLanguage=en_us` for English.
 
+Run `:neoforge:regressionTest` to replay delayed position updates at 30, 60, 120 and 144 FPS. After the base GameTest run, `:neoforge:runClient -PverticalClientSmoke=true` checks parcel travel against the tread and compares block selection with and without F3+B. Screenshots are in `neoforge/run-vertical-smoke/vertical-screenshots/`.
+
 Add `-PsmokeRun=true` for a separate startup-test directory. Tests use `neoforge/build/run-gametest-conveyor-belt-plus` and never open the normal development world's save files. GameTest classes/resources are not included in the release jar.
 
 Create a complete source distribution, including the Gradle wrapper, resources, tests and documentation:
@@ -160,7 +166,7 @@ Create a complete source distribution, including the Gradle wrapper, resources, 
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.1-source.zip`.
+This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.2-source.zip`.
 On Linux/macOS use `./gradlew` in place of `.\gradlew.bat`. Extract the archive, enter its root
 directory and run the same build command. Java 21 and internet access to download Gradle and
 dependencies are required on a new machine. Build caches, local worlds, IDE settings, reference
@@ -171,7 +177,7 @@ Earlier notes describe those releases; current loader requirements and config fo
 
 # Conveyor Belt Plus （中文）
 
-Conveyor Belt Plus 3.9.1 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
+Conveyor Belt Plus 3.9.2 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
 
 JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同时安装两个版本，并在升级前备份现有世界。
 
@@ -180,6 +186,10 @@ JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同
 Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/SimpleBelts) 的代码和行为实现，原作者/维护者为 [Rearth](https://github.com/Rearth)。上游内容采用 [Creative Commons Attribution 4.0 International（CC BY 4.0）许可证](https://github.com/Rearth/SimpleBelts/blob/master/LICENSE)。本项目是独立的移植和扩展：相关内容已针对支持的 Minecraft/NeoForge 版本、包结构和功能进行修改，并由 Conveyor Belt Plus 贡献者加入了额外修复和功能；这不表示 Rearth 对本项目的背书。
 
 上游 CC BY 4.0 许可证包含其“按现状提供”的免责声明。项目原创内容继续按照本项目 `LICENSE` 中的 MIT 许可证提供；上述署名和许可证条款仍适用于改编自 SimpleBelts 的内容。
+
+## 3.9.2 渲染修复
+
+修复网络同步不均匀时货物走走停停的问题，以及瞄准接口、分流器时金属外壳沿选框透出背景的问题。运输速度和已保存的线路保持不变。详见[更新日志](CHANGELOG.md)。
 
 ## 3.9.1 传送带染色与挖掘
 
@@ -197,9 +207,9 @@ splitter_hardness = 3.0
 support_hardness = 2.0
 ```
 
-联动版本为 Dye Depot 2.1.3，搭配 NeoForge 21.1.209+。客户端和服务端请同时更新至 3.9.1。
+联动版本为 Dye Depot 2.1.3，搭配 NeoForge 21.1.209+。客户端和服务端请同时更新至 3.9.2。
 
-## 3.9.1 铺设与回收
+## 铺设与回收
 
 客户端和服务端使用同一版本。手持传送带，依次右键起点和终点。点击容器、储罐或机器的可连接面会自动安装接口。直接点击设备顶面、底面可连接上下对齐的垂直带。已有接口和分流器端口无需再装接口。点击普通方块会在所点面的相邻位置放置支架，空地起点和终点都要用支架。
 
@@ -312,6 +322,8 @@ support_hardness = 2.0
 
 运行 `:neoforge:runGameTest` 后，执行 `:neoforge:runClient -PlineClientSmoke=true` 可在测试世界副本中自动验证铺设、阀门和拆除。中文截图位于 `neoforge/run-line-smoke/screenshots/zh_cn`。添加 `-PlineClientLanguage=en_us` 可测试英文界面。
 
+执行 `:neoforge:regressionTest` 可在 30、60、120、144 FPS 下模拟延迟到达的位置更新。基础 GameTest 完成后，执行 `:neoforge:runClient -PverticalClientSmoke=true` 可核对货物和带面的位移，并比较打开和关闭 F3+B 时的选框。截图位于 `neoforge/run-vertical-smoke/vertical-screenshots/`。
+
 添加 `-PsmokeRun=true` 以使用单独的启动测试目录。测试使用 `neoforge/build/run-gametest-conveyor-belt-plus`，并且绝不打开正常开发世界的存档文件。GameTest 类/资源不包含在发布 jar 中。
 
 创建完整的源码分发，包括 Gradle wrapper、资源、测试和文档：
@@ -320,7 +332,7 @@ support_hardness = 2.0
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.1-source.zip`。
+这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.2-source.zip`。
 在 Linux/macOS 上使用 `./gradlew` 代替 `.\gradlew.bat`。解压归档，进入其根目录并运行相同的构建命令。在新机器上需要 Java 21 和互联网访问以下载 Gradle 和依赖。构建缓存、本地世界、IDE 设置、参考图像、之前的归档和迁移备份会被排除。`clean` 删除生成的构建输出，包括源码分发。
 
 早期说明描述了那些版本；当前加载器要求和配置格式以上文为准。

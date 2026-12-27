@@ -29,6 +29,8 @@ public final class ConveyorBeltPlusClient {
         NeoForge.EVENT_BUS.addListener(ConveyorBeltPlusClient::tick);
 
         NeoForge.EVENT_BUS.addListener(BeltPickupTarget::beginFrame);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST, ConveyorBlockOutline::select);
+        NeoForge.EVENT_BUS.addListener(ConveyorBlockOutline::render);
         NeoForge.EVENT_BUS.addListener(BeltOutlineRenderer::drawCost);
         NeoForge.EVENT_BUS.addListener(BeltTurnInput::scroll);
         NeoForge.EVENT_BUS.addListener(BeltCargoOutline::render);

@@ -1,3 +1,19 @@
+# Conveyor Belt Plus 3.9.2 · NeoForge 1.21.1
+
+## 中文
+
+- 修复传送带上的物品在同步稍有延迟时反复停顿、突然跳进的问题。货物和带面按同一时间插值，接近末端和跨段交接时保留连续的移动轨迹。
+- 修复准星选中接口或分流器时，背景沿选框透过金属外壳的问题。保留原来的选中范围、玻璃透明效果和货物描边。
+- 本次调整只影响显示。服务器运输速度、每批数量、存档和网络格式保持不变。服务器长时间没有发来新位置时，货物会停在最后确认的位置，收到更新后继续移动。
+
+## English
+
+- Smoothed cargo movement when updates arrive unevenly. Cargo and treads share a buffered timeline that keeps the final approach to a handoff continuous.
+- Fixed background colors showing through the metal frames of interfaces and splitters when targeted. Selection shapes, glass transparency and cargo outlines are preserved.
+- Server throughput, batch sizes and save and network formats are unchanged. During a prolonged stall, cargo stops at the last confirmed position and resumes when updates arrive.
+
+---
+
 # Conveyor Belt Plus 3.9.1 · NeoForge 1.21.1
 
 ## 中文

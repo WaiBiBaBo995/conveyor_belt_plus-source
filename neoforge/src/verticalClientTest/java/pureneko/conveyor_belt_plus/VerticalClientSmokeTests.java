@@ -11,12 +11,14 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import pureneko.conveyor_belt_plus.blocks.*;
 import pureneko.conveyor_belt_plus.registry.*;
 import pureneko.conveyor_belt_plus.client.BeltPickupTarget;
+import pureneko.conveyor_belt_plus.client.BeltRenderClock;
 import pureneko.conveyor_belt_plus.client.renderers.*;
 import pureneko.conveyor_belt_plus.util.*;
 import java.nio.file.Files;
@@ -34,6 +36,35 @@ public final class VerticalClientSmokeTests {
     private static int outlinedWhite;
     private static java.util.concurrent.CompletableFuture<Void> reload;
     private static volatile int benchmarkSink;
+    private static int movingFrames, stationaryFrames;
+    private static double previousTime = Double.NaN, previousProgress, previousDistance, maxSpeed, maxSlip;
+
+    /** Observe the same fractional client time and packet the block entity renderer just used. */
+    @SubscribeEvent public static void motion(RenderLevelStageEvent event) {
+        if (phase != 2 || event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
+        var level = Minecraft.getInstance().level;
+        if (level == null || !(level.getBlockEntity(SOURCE) instanceof ChuteBlockEntity source)
+                || source.getBeltData() == null) return;
+        double now = BeltRenderClock.renderTime(level, event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        var state = source.getVisualState();
+        double time = state.presentationTick(now);
+        for (var packet : source.getMovingItems()) {
+            if (packet.id != 101 || !packet.visible(time)) continue;
+            double progress = packet.renderedProgress(time);
+            if (progress < .36 || progress > .60) continue; // before the queue reaches the blocked destination
+            double distance = state.renderedDistance(time);
+            if (now > previousTime) {
+                double travel = (progress - previousProgress) * source.getBeltData().totalLength();
+                require(travel >= 0, "cargo moved backwards");
+                if (travel > 0) movingFrames++; else stationaryFrames++;
+                maxSpeed = Math.max(maxSpeed, travel * 20 / (now - previousTime));
+                maxSlip = Math.max(maxSlip, Math.abs(travel - (distance - previousDistance)));
+            }
+            previousTime = now;
+            previousProgress = progress;
+            previousDistance = distance;
+        }
+    }
 
     @SubscribeEvent public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
 
@@ -63,7 +94,7 @@ public final class VerticalClientSmokeTests {
             if (phase==0 && ticks>30 && client.screen instanceof TitleScreen) {
                 client.createWorldOpenFlows().openWorld("VerticalSmoke",()->client.setScreen(new TitleScreen()));
                 advance();
-            } else if (phase==1 && client.player!=null && client.level!=null) {
+            } else if (phase==1 && BlockOutlineCheck.tick(client)) {
                 client.getSingleplayerServer().execute(()->{
                     var world=client.getSingleplayerServer().overworld();
                     var player=client.getSingleplayerServer().getPlayerList().getPlayer(client.player.getUUID());
@@ -87,6 +118,10 @@ public final class VerticalClientSmokeTests {
                     ready=true;
                 });advance();
             } else if(phase==2 && ready && ticks>120) {
+                System.out.println("Lift motion: moving=" + movingFrames + " stationary=" + stationaryFrames
+                        + " peakBlocksPerSecond=" + maxSpeed + " maxTreadSlip=" + maxSlip);
+                require(movingFrames >= 5 && maxSpeed < 1.3, "moving parcel must interpolate at belt speed");
+                require(maxSlip < .0001, "moving parcel and tread must travel together");
                 screenshot(client,"01-lift.png");
                 benchmark(client);
                 aim(client,101,ItemStack.EMPTY,false);advance();
