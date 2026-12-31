@@ -892,6 +892,17 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
                                                    List<Tuple<BlockPos, Direction>> midPoints, boolean validate,
                                                    double minimumTurnRadius, double minimumAngleDegrees,
                                                    Vec3 conveyorStartPointVisual, Vec3 conveyorEndPointVisual) {
+            return createAt(start, startFacing, target, targetFacing, midPoints, validate, minimumTurnRadius,
+                    minimumAngleDegrees, new Tuple<>(conveyorStartPointVisual, Vec3.atLowerCornerOf(startFacing.getNormal())),
+                    new Tuple<>(conveyorEndPointVisual, Vec3.atLowerCornerOf(targetFacing.getOpposite().getNormal())));
+        }
+
+        /** Port directions identify connections. At a cut, the actual curve can meet a port at an angle. */
+        public static @Nullable BeltData createAt(BlockPos start, Direction startFacing,
+                                                   BlockPos target, Direction targetFacing,
+                                                   List<Tuple<BlockPos, Direction>> midPoints, boolean validate,
+                                                   double minimumTurnRadius, double minimumAngleDegrees,
+                                                   Tuple<Vec3, Vec3> from, Tuple<Vec3, Vec3> to) {
             // Vertical endpoints form one straight lift. Turns use separate interfaces on a shared container.
             if (startFacing.getAxis().isVertical() || targetFacing.getAxis().isVertical()) {
                 int rise = Integer.compare(target.getY(), start.getY());
@@ -899,17 +910,13 @@ public class ChuteBlockEntity extends BlockEntity implements BlockEntityTicker<C
                         || !midPoints.isEmpty() || startFacing != (rise > 0 ? Direction.UP : Direction.DOWN)
                         || targetFacing != startFacing.getOpposite()) return null;
             }
-            var conveyorStartDir = Vec3.atLowerCornerOf(startFacing.getNormal());
-            var conveyorEndDir = Vec3.atLowerCornerOf(targetFacing.getOpposite().getNormal());
-
             var transformedMidPoints = midPoints.stream()
                     .map(elem -> new Tuple<>(elem.getA().getCenter(),
                             Vec3.atLowerCornerOf(elem.getB().getNormal())))
                     .toList();
-            var segmentPoints = SplineUtil.getPointPairs(conveyorStartPointVisual, conveyorStartDir,
-                    conveyorEndPointVisual, conveyorEndDir, transformedMidPoints);
+            var segmentPoints = SplineUtil.getPointPairs(from.getA(), from.getB(), to.getA(), to.getB(), transformedMidPoints);
             var arcPath = SplineUtil.ArcLengthPath.create(segmentPoints);
-            if (validate && !SplineUtil.isPathUsable(arcPath, conveyorStartDir, conveyorEndDir,
+            if (validate && !SplineUtil.isPathUsable(arcPath, from.getB(), to.getB(),
                     minimumTurnRadius, minimumAngleDegrees))
                 return null;
             return new BeltData(segmentPoints, arcPath);

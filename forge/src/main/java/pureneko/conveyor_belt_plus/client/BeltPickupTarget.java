@@ -216,7 +216,11 @@ public final class BeltPickupTarget {
     public record UpgradeTarget(BlockPos owner, Direction port, ChuteBlockEntity.BeltData data, int previous, int tier) {}
 
     private static boolean aimingAtStand(Minecraft client) {
-        if (remote || !(client.hitResult instanceof BlockHitResult block) || block.getType() != HitResult.Type.BLOCK)
+        if (remote) {
+            var view = pureneko.conveyor_belt_plus.compat.rts.RtsClient.view();
+            return view != null && view.aimingAtSupport();
+        }
+        if (!(client.hitResult instanceof BlockHitResult block) || block.getType() != HitResult.Type.BLOCK)
             return false;
         var held = client.player.getMainHandItem().getItem();
         var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.at(client.level, block);

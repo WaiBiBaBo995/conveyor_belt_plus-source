@@ -32,7 +32,9 @@ public final class RtsBeltDrafts {
         if (ComponentContent.BELT_APPROACH.contains(from))
             ComponentContent.BELT_APPROACH.set(to, ComponentContent.BELT_APPROACH.get(from));
         if (ComponentContent.BELT_SUPPORT.contains(from))
-            ComponentContent.BELT_SUPPORT.set(to, true);
+            ComponentContent.BELT_SUPPORT.set(to, ComponentContent.BELT_SUPPORT.get(from));
+        if (ComponentContent.BELT_REVERSE.contains(from))
+            ComponentContent.BELT_REVERSE.set(to, ComponentContent.BELT_REVERSE.get(from));
         if (ComponentContent.BELT_ORIGIN.contains(from))
             ComponentContent.BELT_ORIGIN.set(to, ComponentContent.BELT_ORIGIN.get(from));
         if (ComponentContent.MIDPOINTS.contains(from))
@@ -40,6 +42,7 @@ public final class RtsBeltDrafts {
     }
     public static void clearSelection(ItemStack stack) {
         ComponentContent.BELT_SUPPORT.remove(stack);
+        ComponentContent.BELT_REVERSE.remove(stack);
         ComponentContent.BELT_START.remove(stack);
         ComponentContent.BELT_DIR.remove(stack);
         ComponentContent.BELT_APPROACH.remove(stack);

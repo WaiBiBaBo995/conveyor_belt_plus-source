@@ -7,10 +7,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.util.Tuple;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import pureneko.conveyor_belt_plus.registry.BlockEntitiesContent;
 
 /** A passive brace, or a one-in, one-out free endpoint. No local cargo buffer. */
@@ -77,9 +80,34 @@ public final class ConveyorSupportBlockEntity extends ConveyorSplitterBlockEntit
         return access == null ? null : access.data();
     }
 
+    /** Only a retained endpoint can move the joint away from the block centre.
+     * An unrelated belt passing through this brace must never steer a new route. */
+    public @Nullable Tuple<Vec3, Vec3> incomingCut() {
+        if (!hasIncoming() || level == null) return null;
+        var input = inputs().entrySet().iterator().next();
+        var key = BeltLink.input(level, input.getValue(), worldPosition, input.getKey());
+        var owner = key == null ? null : ConveyorNodeUtil.route(level, key.owner(), key.port());
+        return owner == null ? null : cutPoint(owner, key.port(), false);
+    }
+
+    public @Nullable Tuple<Vec3, Vec3> outgoingCut() {
+        return hasOutgoing() ? cutPoint(this, getRoutes().iterator().next().getPort(), true) : null;
+    }
+
+    private static @Nullable Tuple<Vec3, Vec3> cutPoint(ConveyorNode owner, Direction port, boolean atStart) {
+        var link = owner.link(port);
+        var shape = link == null ? null : link.mounts().shape();
+        if (shape == null || (atStart ? shape.from() == 0 : shape.to() == 1)) return null;
+        var access = owner.pickupAccess(port);
+        var data = access != null && access.data() != null ? access.data() : shape.path();
+        if (data.isVertical()) return null;
+        var points = data.allPoints();
+        return atStart ? points.get(0) : points.get(points.size() - 1);
+    }
+
     public Direction facing() { return getBlockState().getValue(HorizontalDirectionalBlock.FACING); }
 
-    boolean terminal() { return hasIncoming() && !hasOutgoing() && crossing.isEmpty(); }
+    boolean terminal() { return openDownstream() && crossing.isEmpty(); }
 
     private ChuteBlockEntity dock() {
         return terminal() && level != null && level.getBlockEntity(worldPosition) instanceof ChuteBlockEntity chute
@@ -93,6 +121,14 @@ public final class ConveyorSupportBlockEntity extends ConveyorSplitterBlockEntit
     }
 
     public boolean anchored() { return hasIncoming() || hasOutgoing(); }
+
+    public boolean openUpstream() { return hasOutgoing() && !hasIncoming(); }
+
+    public boolean openDownstream() { return hasIncoming() && !hasOutgoing(); }
+
+    public boolean carriesThroughBelt() {
+        return !crossing.isEmpty() && !crossingLinks().isEmpty();
+    }
 
     public Direction continuation(Direction fallback) {
         if (hasOutgoing()) return getRoutes().iterator().next().getPort();

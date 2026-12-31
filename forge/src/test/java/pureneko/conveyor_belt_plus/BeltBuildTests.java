@@ -30,13 +30,18 @@ public final class BeltBuildTests {
 
     // Forge 1.20.1 places the template underground. Elevated cases need free sky even in normal terrain.
     static BlockPos sky(GameTestHelper t, BlockPos local) {
+        return sky(t, local, -2, 66, -4, 6);
+    }
+
+    // Curved cuts and reverse extensions may run north or west of the starting point.
+    static BlockPos sky(GameTestHelper t, BlockPos local, int minX, int maxX, int minZ, int maxZ) {
         var pos = t.absolutePos(local).atY(156 + local.getY());
         // Forge clears only the 16x6x16 template. These longer lanes live above it.
         // Only the isolated GameTest server may reset a previously saved test lane.
         var world = t.getLevel();
         if (world.getServer() instanceof net.minecraft.gametest.framework.GameTestServer) {
-            var from = pos.offset(-2, -1, -4);
-            var to = pos.offset(66, local.getY() == 34 ? 10 : 1, 6);
+            var from = pos.offset(minX, -1, minZ);
+            var to = pos.offset(maxX, local.getY() == 34 ? 10 : 1, maxZ);
             for (var p : BlockPos.betweenClosed(from, to)) {
                 if (!world.isEmptyBlock(p)) world.setBlock(p.immutable(), Blocks.AIR.defaultBlockState(), 2 | 32);
             }

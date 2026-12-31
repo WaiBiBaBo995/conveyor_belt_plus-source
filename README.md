@@ -1,12 +1,16 @@
-# Conveyor Belt Plus 3.9.2 · 传送带增强
+# Conveyor Belt Plus 3.9.3 · 传送带增强
 
 **Minecraft 1.20.1 · Forge 47.4.10 · Java 17**
 
-`conveyor_belt_plus-forge-1.20.1-3.9.2.jar` · [更新日志 / Changelog](CHANGELOG.md)
+`conveyor_belt_plus-forge-1.20.1-3.9.3.jar` · [更新日志 / Changelog](CHANGELOG.md)
 
 ## 安装和升级
 
 在客户端和服务器的 `mods` 目录中安装同一份 Forge 版本。请先备份世界和配置，移除旧版本的同模组 JAR。可选集成使用 JEI 15、Jade 11 和 RTS Building 1.1.8-beta。保留 Forge 旧版物品、接口和线路存档。请勿用此版本直接打开 1.21.1 世界。
+
+## 3.9.3 断口续接
+
+补回中间或末尾的一段时，先点哪一端都可以。例如已有 A → B，先点空支架 C，再点带尾 B，接好后货物仍按 A → B → C 前进。滚轮不会改变已有断口的方向。两个入口或两个出口不能直接相接，需要合流或分流时请使用分流器。详见[更新日志](CHANGELOG.md)。
 
 ## 3.9.2 渲染修复
 
@@ -28,14 +32,14 @@ splitter_hardness = 3.0
 support_hardness = 2.0
 ```
 
-联动版本为 Dye Depot 1.3.0，搭配 Forge 47.4.10。客户端和服务端请同时更新至 3.9.2。
+联动版本为 Dye Depot 1.3.0，搭配 Forge 47.4.10。客户端和服务端请同时更新至 3.9.3。
 
 ## 操作
 
 | 操作 | 效果 |
 | --- | --- |
-| 手持传送带，右键起点和终点 | 铺设线路，预览显示实际需要的传送带、支架和接口数量。右键中间架可转向，潜行右键支架可在该处结束 |
-| 选点后滚轮 / Shift 加滚轮 | 旋转进入方向 90° / 切换快捷栏。潜行右键空气重置草稿 |
+| 手持传送带，右键起点和终点 | 铺设线路，预览显示实际需要的传送带、支架和接口数量。直接右键支架即可收尾。先选只有出带的支架可向上游反拉，贯穿线路的中间支架不能用作端点 |
+| 选点后滚轮 / Shift 加滚轮 | 自由端每次转动 90°，反拉时调整新起点 / 切换快捷栏。潜行右键空气重置草稿 |
 | 瞄准带面长按左键 | 拆至两侧最近的计费支点或续接点，跳过只负责转弯的支架。按 Ctrl 跨过续接支架，到接口、分流器或线路末端为止 |
 | 单独拆除中间支架 | 保留曲线，原处不再分段。接口和支架可以按任意顺序同格放置，分别瞄准、设置和拆卸 |
 | 空手右键分流器 | 切换四个面，设置每秒收发件数和五个物品或标签过滤格。留空不限速，0 关闭该方向。JEI 可拖入过滤标记 |
@@ -53,6 +57,10 @@ support_hardness = 2.0
 - `chute.standard.items`、`chute.advanced.items` 和 `chute.ultimate.items` 默认每批 64 件，范围 1～4096。
 - 旧 `stacks` 迁移前先备份。各级原默认 1、4、8 都变成 64，其他组数乘以 64 一次。已有 `items` 优先。
 - `splitter.buffer_items` 默认 512。三档过滤上限默认 5、10、15。流体单批上限默认 1000、16000、64000 mB。
+
+## 3.9.3 Reconnecting belts
+
+Repair a gap or replace the last span by clicking either end first. For example, with A → B in place, select an empty support C and then the tail at B to build A → B → C. Scrolling leaves fixed joints alone. Use a splitter to merge or branch. See the [changelog](CHANGELOG.md).
 
 ## 3.9.2 Rendering fixes
 
@@ -93,7 +101,7 @@ The installable JAR goes to `forge/build/libs/`. The complete source ZIP goes to
 
 ## Key controls
 
-- Place two endpoints with a belt. Scroll to rotate the approach, sneak-scroll to select a different hotbar slot. Sneak-use in air to reset. Costs follow the combined curve length.
+- Right-click a support to finish a run. Start at a support with only an outgoing belt to extend upstream. Scroll to turn the free end, sneak-scroll to select a different hotbar slot. Sneak-use in air to reset. Costs follow the combined curve length.
 - Mine the surface for one section. Hold Ctrl to cross joins and stop at a device, splitter or open end. Turn-only guides do not split a section. Reconnect the two sides of a gap with a belt.
 - Use an empty hand on the splitter for per-face rates and five filter slots. Craft the copier with copper, paper and redstone. Sneak-use an interface to copy, use another to paste, or sneak-use empty air to clear.
 - Each item interface defaults to 64 items per batch. Existing Forge server configs are backed up before converting old stack limits. Settings are in `serverconfig/conveyor_belt_plus.toml` inside each world.

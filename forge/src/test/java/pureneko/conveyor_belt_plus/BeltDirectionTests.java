@@ -17,6 +17,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
+import pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil;
 import pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts;
 import pureneko.conveyor_belt_plus.network.BeltTurn;
 import pureneko.conveyor_belt_plus.network.SplitterNetworking;
@@ -59,6 +60,8 @@ public final class BeltDirectionTests {
         var origin = GlobalPos.of(t.getLevel().dimension(), start);
         ComponentContent.BELT_ORIGIN.set(old, origin);
         ComponentContent.BELT_SUPPORT.set(old, true);
+        t.assertFalse(ComponentContent.BELT_REVERSE.contains(old), "legacy selection defaults to forward");
+        ComponentContent.BELT_REVERSE.set(old, true);
         var restored = ItemStack.of(old.save(new CompoundTag()));
         var copy = new ItemStack(ItemContent.BELT.get());
         copy.getOrCreateTag().putString("foreign_data", "intact");
@@ -66,10 +69,126 @@ public final class BeltDirectionTests {
         t.assertTrue(start.equals(ComponentContent.BELT_START.get(copy)) && ComponentContent.BELT_DIR.get(copy) == EAST
                 && List.of(start.east(4)).equals(ComponentContent.MIDPOINTS.get(copy))
                 && origin.equals(ComponentContent.BELT_ORIGIN.get(copy)) && ComponentContent.BELT_APPROACH.get(copy) == NORTH
-                && Boolean.TRUE.equals(ComponentContent.BELT_SUPPORT.get(copy)), "all draft fields survive save and copy");
+                && Boolean.TRUE.equals(ComponentContent.BELT_SUPPORT.get(copy))
+                && Boolean.TRUE.equals(ComponentContent.BELT_REVERSE.get(copy)), "all draft fields survive save and copy");
         RtsBeltDrafts.clearSelection(copy);
         t.assertTrue(copy.getTagElement(ConveyorBeltPlus.MOD_ID) == null
                 && copy.getTag().getString("foreign_data").equals("intact"), "remove only draft data");
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void extendFromOutputStand(GameTestHelper t) {
+        var world = t.getLevel();
+        var player = BeltBuildTests.player(t);
+        var a = BeltBuildTests.sky(t, new BlockPos(7, 4, 7), -11, 6, -1, 1);
+        var b = a.east(5);
+        var c = a.west(5);
+        for (var pos : List.of(a, b, c)) world.setBlockAndUpdate(pos, BeltLayout.support(EAST));
+        var stack = new ItemStack(ItemContent.BELT.get(), 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        var relay = ConveyorNodeUtil.support(world, a);
+        t.assertTrue(click(player, a, UP) && click(player, b, UP)
+                && stack.getCount() == 2 && !ComponentContent.BELT_START.contains(stack)
+                && !ComponentContent.MIDPOINTS.contains(stack) && b.equals(relay.link(EAST).target()),
+                "plain clicks on stands complete A to B immediately");
+        var old = relay.link(EAST);
+        relay.retainCargo(EAST, .65f, new ItemStack(Items.DIAMOND, 7));
+        var cargo = relay.pickupAccess(EAST).items();
+        t.assertTrue(click(player, a, UP) && Boolean.TRUE.equals(ComponentContent.BELT_REVERSE.get(stack))
+                && a.equals(ComponentContent.BELT_START.get(stack)), "start at A's unused inlet");
+        t.assertTrue(!click(player, a, UP) && stack.getCount() == 2
+                && Boolean.TRUE.equals(ComponentContent.BELT_REVERSE.get(stack)), "reject self-loop and keep draft");
+        t.assertTrue(click(player, c, UP) && stack.getCount() == 1 && !ComponentContent.BELT_REVERSE.contains(stack)
+                && !ComponentContent.BELT_START.contains(stack), "complete the reverse draft by clicking C");
+        var source = ConveyorNodeUtil.support(world, c);
+        t.assertTrue(a.equals(source.link(EAST).target()) && c.equals(relay.inputs().get(WEST))
+                && old.equals(relay.link(EAST)) && cargo.size() == 1 && cargo.getFirst().progress == .65f,
+                "C feeds A and the A to B route keeps its cargo");
+        source.retainCargo(EAST, 1, new ItemStack(Items.IRON_INGOT, 2));
+        source.tick(world, c, source.getBlockState(), source);
+        t.assertTrue(source.pickupAccess(EAST).items().isEmpty() && cargo.size() == 2
+                && cargo.getFirst().stack.is(Items.IRON_INGOT) && cargo.getFirst().stack.getCount() == 2
+                && cargo.getLast().stack.is(Items.DIAMOND) && cargo.getLast().stack.getCount() == 7,
+                "cargo travels C to A to B, with neither loss nor duplication");
+        t.assertTrue(!click(player, a, UP) && !ComponentContent.BELT_START.contains(stack),
+                "a connected relay cannot start a third route");
+        var upstream = BeltBuildTests.chute(t, c.west(5), EAST);
+        t.assertTrue(click(player, c, UP) && new BeltTurn(c, NORTH, false).apply(player)
+                && click(player, upstream.getBlockPos(), UP) && stack.isEmpty()
+                && c.equals(upstream.link(EAST).target()) && upstream.getOwnFacing() == EAST,
+                "a fixed upstream interface keeps its output face despite the wheel setting");
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void reverseFromBarrelAndProtectIntermediateBrace(GameTestHelper t) {
+        var world = t.getLevel();
+        var player = BeltBuildTests.player(t);
+        var a = BeltBuildTests.sky(t, new BlockPos(12, 48, 7), -23, 4, -5, 1);
+        var b = a.east(3);
+        var c = a.west(21);
+        var brace = c.east(16);
+        world.setBlockAndUpdate(a, BeltLayout.support(EAST));
+        world.setBlockAndUpdate(c.west(), Blocks.BARREL.defaultBlockState());
+        BeltBuildTests.chute(t, b, WEST);
+        var stack = new ItemStack(ItemContent.BELT.get(), 4);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ItemContent.CHUTE.get()));
+        t.assertTrue(click(player, a, UP) && click(player, b, WEST) && click(player, a, UP), "draft upstream extension");
+        t.assertTrue(!click(player, c.west(), EAST) && world.isEmptyBlock(c) && world.isEmptyBlock(brace)
+                && stack.getCount() == 3 && player.getOffhandItem().getCount() == 1
+                && Boolean.TRUE.equals(ComponentContent.BELT_REVERSE.get(stack)),
+                "missing automatic support refunds the second belt and preserves the reverse draft");
+        player.getInventory().setItem(11, new ItemStack(ItemContent.CONVEYOR_SUPPORT.get()));
+        t.assertTrue(click(player, c.west(), EAST) && stack.getCount() == 1 && player.getOffhandItem().isEmpty()
+                && player.getInventory().getItem(11).isEmpty(), "retry bills two belts, one support and one interface");
+        var source = (ChuteBlockEntity) world.getBlockEntity(c);
+        var crossing = ConveyorNodeUtil.support(world, brace);
+        t.assertTrue(source.getOwnFacing() == EAST && a.equals(source.link(EAST).target())
+                && source.link(EAST).mounts().cuts().equals(List.of(brace)) && crossing != null
+                && crossing.crossingLinks().contains(source.link(EAST).key()),
+                "charge every 16 blocks from the actual output, independent of click order");
+        t.assertTrue(!click(player, brace, UP) && !ComponentContent.BELT_START.contains(stack),
+                "cannot start at an automatic intermediate support");
+        var branch = brace.north(4);
+        BeltBuildTests.chute(t, branch, SOUTH);
+        t.assertTrue(click(player, branch, SOUTH) && !click(player, brace, UP)
+                && branch.equals(ComponentContent.BELT_START.get(stack))
+                && !ComponentContent.MIDPOINTS.contains(stack) && stack.getCount() == 1 && !crossing.anchored(),
+                "a crossing cannot become an endpoint or waypoint, and rejection keeps the draft");
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void reverseTurnAndCancel(GameTestHelper t) {
+        var world = t.getLevel();
+        var player = BeltBuildTests.player(t);
+        var a = BeltBuildTests.sky(t, new BlockPos(12, 113, 7), -14, 4, -3, 3);
+        // The 90° outlet bend clears the default 1.25-block radius and still fits one belt.
+        var c = a.west(13);
+        world.setBlockAndUpdate(a, BeltLayout.support(EAST));
+        world.setBlockAndUpdate(c.below(), Blocks.STONE.defaultBlockState());
+        BeltBuildTests.chute(t, a.east(3), WEST);
+        var stack = new ItemStack(ItemContent.BELT.get(), 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ItemContent.CONVEYOR_SUPPORT.get()));
+        t.assertTrue(click(player, a, UP) && click(player, a.east(3), WEST)
+                && click(player, a, UP) && new BeltTurn(a, NORTH, false).apply(player), "turn reverse draft");
+        player.setShiftKeyDown(true);
+        stack.getItem().use(world, player, InteractionHand.MAIN_HAND);
+        player.setShiftKeyDown(false);
+        t.assertTrue(!ComponentContent.BELT_START.contains(stack) && !ComponentContent.BELT_REVERSE.contains(stack)
+                && !ComponentContent.BELT_APPROACH.contains(stack) && stack.getCount() == 2, "cancel clears reverse turn");
+        t.assertTrue(click(player, a, UP) && new BeltTurn(a, NORTH, false).apply(player)
+                && click(player, c.below(), UP) && stack.getCount() == 1 && player.getOffhandItem().isEmpty()
+                && !ComponentContent.BELT_APPROACH.contains(stack), "place a turned free start on the ground");
+        var source = ConveyorNodeUtil.support(world, c);
+        var path = source.getRoutes().iterator().next().getBeltData();
+        t.assertTrue(path.allPoints().get(0).getB().equals(Vec3.atLowerCornerOf(NORTH.getNormal()))
+                && path.allPoints().get(path.allPoints().size() - 1).getB().equals(Vec3.atLowerCornerOf(EAST.getNormal()))
+                && c.equals(ConveyorNodeUtil.support(world, a).inputs().get(WEST)),
+                "the wheel changes the new start's tangent and leaves the downstream joint fixed");
         t.succeed();
     }
 

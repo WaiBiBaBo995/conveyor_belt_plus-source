@@ -287,6 +287,7 @@ if (providers.gradleProperty('lineClientSmoke').getOrElse('false').toBoolean()) 
         runDir 'run-line-smoke'
         property 'conveyor.mountFixture', providers.gradleProperty('lineMountSmoke').getOrElse('false')
         property 'conveyor.paintFixture', providers.gradleProperty('linePaintSmoke').getOrElse('false')
+        property 'conveyor.seamFixture', providers.gradleProperty('lineSeamSmoke').getOrElse('false')
         property 'conveyor.legacyFixture', providers.gradleProperty('lineLegacyWorld').isPresent().toString()
         mods { conveyor_belt_plus { sourceSet sourceSets.main; sourceSet sourceSets.test } }
     }

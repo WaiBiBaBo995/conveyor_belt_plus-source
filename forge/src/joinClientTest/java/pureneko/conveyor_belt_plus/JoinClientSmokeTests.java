@@ -50,7 +50,7 @@ public final class JoinClientSmokeTests {
                     var source=(ChuteBlockEntity)world.getBlockEntity(LIFT);require(source.connectOutgoing(Direction.UP,LIFT.above(8),Direction.DOWN,java.util.List.of(),2),"lift fixture");
                     source.pickupAccess(Direction.UP).items().add(new ChuteBlockEntity.BeltItem(.5f,901,new ItemStack(Items.DIAMOND,16)));
                     world.setBlockAndUpdate(START,BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(ChuteBlock.FACING,Direction.EAST));
-                    world.setBlockAndUpdate(END,BlockContent.CHUTE_BLOCK.get().defaultBlockState().setValue(ChuteBlock.FACING,Direction.WEST));
+                    world.setBlockAndUpdate(END,BeltLayout.support(Direction.EAST));
                     player.teleportTo(world,.5,127,4,180,0);ready=true;
                 });next();
             }else if(phase==2 && ready && ticks>40 && client.level.getBlockEntity(LIFT) instanceof ChuteBlockEntity source && source.getBeltData()!=null){
@@ -64,7 +64,8 @@ public final class JoinClientSmokeTests {
                 ClientRtsController.get().selectItemForPlacement("conveyor_belt_plus:advanced_belt","Belt",new ItemStack(ItemContent.ADVANCED_BELT.get()));
                 pin(client);aim(client,START);var press=press(client);require(press.isCanceled(),"first endpoint retains immediate press behavior");next();
             }else if(phase==4 && ticks>20 && RtsClient.view()!=null && START.equals(ComponentContent.BELT_START.get(RtsClient.view().stack()))){
-                pin(client);aim(client,END);var press=press(client);require(!press.isCanceled(),"second press reaches RTS camera");
+                pin(client);aim(client,END);require(RtsClient.view().aimingAtSupport(),"second endpoint is a support");
+                var press=press(client);require(!press.isCanceled(),"second press reaches RTS camera");
                 require(client.screen.mouseClicked(mouseX(client),mouseY(client),1),"native screen begins right gesture");
                 require(camera(client).isRightPressActive(),"native right gesture active");
                 look=new org.joml.Vector3f(client.gameRenderer.getMainCamera().getLookVector());
@@ -83,7 +84,7 @@ public final class JoinClientSmokeTests {
             }else if(phase==8 && ticks>20 && END.equals(((ChuteBlockEntity)client.level.getBlockEntity(START)).getTarget())){
                 require(ComponentContent.BELT_START.get(RtsClient.view().stack())==null,"completed connection clears draft once");
                 screenshot(client,"02-rts-single-click-connected.png");RtsPlacementRayFreeze.clear();
-                java.nio.file.Files.writeString(client.gameDirectory.toPath().resolve("join-smoke-success.txt"),"passed: vertical UP/DOWN mesh contact, carrier/hit alignment; actual RTS camera drag preserves draft and does not connect; stationary hold connects only on release; first endpoint remains immediate.\n");
+                java.nio.file.Files.writeString(client.gameDirectory.toPath().resolve("join-smoke-success.txt"),"passed: vertical UP/DOWN mesh contact, carrier/hit alignment; actual RTS camera drag preserves draft and does not connect; stationary hold connects to a support only on release; first endpoint remains immediate.\n");
                 phase=9;client.stop();
             }
         }catch(Throwable error){throw new RuntimeException("Join smoke phase="+phase+" view="+RtsClient.view(),error);}

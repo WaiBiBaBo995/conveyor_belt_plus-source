@@ -107,6 +107,21 @@ public final class SplineUtil {
 
         public double length() { return totalLength; }
 
+        /** Travel direction of the first or last edge inside this slice, never across a cut. */
+        public Vec3 endpointTangent(boolean atStart, Vec3 fallback) {
+            int endpoint = atStart ? 0 : points.length - 1;
+            int step = atStart ? 1 : -1;
+            for (int i = endpoint + step; i >= 0 && i < points.length; i += step) {
+                var delta = points[i].subtract(points[endpoint]);
+                double length = delta.length();
+                // A cut can land within rounding error of a cached sample. Skip this sliver
+                // unless it is the entire slice. Vec3.normalize() discards lengths below 1e-4.
+                if (length > 1e-7 || length > 0 && (i == 0 || i == points.length - 1))
+                    return delta.scale(step / length);
+            }
+            return fallback;
+        }
+
         public Vec3 position(double progress) {
             if (progress <= 0 || length() <= 0) return points[0];
             if (progress >= 1) return points[points.length - 1];

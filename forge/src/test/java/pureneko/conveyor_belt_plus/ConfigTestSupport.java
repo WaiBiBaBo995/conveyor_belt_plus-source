@@ -1,28 +1,35 @@
 package pureneko.conveyor_belt_plus;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import net.minecraftforge.fml.config.ConfigTracker;
+import net.minecraftforge.fml.config.ModConfig;
 import pureneko.conveyor_belt_plus.config.ConveyorConfig;
+import java.util.List;
 import java.util.Properties;
 import java.util.function.Consumer;
 
 /** Test-only native-spec mutation, detached from Forge's autosaving file for each GameTest batch. */
 final class ConfigTestSupport {
     private ConfigTestSupport() {}
-    private static CommentedConfig originalConfig;
+    private static List<ModConfig> isolated = List.of();
     static void beginBatch() {
         if (!ConveyorConfig.SPEC.isLoaded()) throw new AssertionError("Tests require the loaded Forge SERVER config");
-        originalConfig = net.minecraftforge.fml.config.ConfigTracker.INSTANCE.configSets()
-                .get(net.minecraftforge.fml.config.ModConfig.Type.SERVER).stream()
-                .filter(config -> (Object) config.getSpec() == ConveyorConfig.SPEC).findFirst().orElseThrow().getConfigData();
-        var temporary = CommentedConfig.inMemory();
-        ConveyorConfig.SPEC.correct(temporary);
-        // Forge ConfigValue.set writes through to AutosaveCommentedFileConfig, unlike NeoForge.
-        // Keep native schema/get/set behavior without racing the test world's file watcher.
-        ConveyorConfig.SPEC.acceptConfig(temporary);
+        // Forge autosaves ConfigValue.set. A delayed reload can undo the RTS
+        // progression toggle between the denied and allowed insertion checks.
+        isolated = ConfigTracker.INSTANCE.configSets().get(ModConfig.Type.SERVER).stream()
+                .filter(config -> (Object) config.getSpec() == ConveyorConfig.SPEC
+                        || config.getFileName().equals("rtsbuilding-server.toml")).toList();
+        if (isolated.stream().noneMatch(config -> (Object) config.getSpec() == ConveyorConfig.SPEC))
+            throw new AssertionError("Missing Conveyor Belt Plus SERVER config");
+        for (var config : isolated) {
+            var temporary = CommentedConfig.inMemory();
+            config.getSpec().correct(temporary);
+            config.getSpec().acceptConfig(temporary);
+        }
     }
     static void endBatch() {
-        ConveyorConfig.SPEC.acceptConfig(originalConfig);
-        originalConfig = null;
+        for (var config : isolated) config.getSpec().acceptConfig(config.getConfigData());
+        isolated = List.of();
     }
     static void apply(Properties properties, Consumer<String> warn) {
         var config = CommentedConfig.inMemory();

@@ -37,6 +37,8 @@ public final class ComponentContent {
             tag -> Direction.from3DDataValue(tag.getInt("belt_approach")), (tag, value) -> tag.putInt("belt_approach", value.get3DDataValue()));
     public static final Key<Boolean> BELT_SUPPORT = new Key<>("belt_support",
             tag -> tag.getBoolean("belt_support"), (tag, value) -> tag.putBoolean("belt_support", value));
+    public static final Key<Boolean> BELT_REVERSE = new Key<>("belt_reverse",
+            tag -> tag.getBoolean("belt_reverse"), (tag, value) -> tag.putBoolean("belt_reverse", value));
     public static final Key<GlobalPos> BELT_ORIGIN = new Key<>("belt_origin", tag -> {
         var data = tag.getCompound("belt_origin");
         var dimension = ResourceLocation.tryParse(data.getString("dimension"));

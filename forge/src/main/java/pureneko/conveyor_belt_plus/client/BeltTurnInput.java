@@ -18,7 +18,7 @@ import pureneko.conveyor_belt_plus.network.BeltTurn;
 import pureneko.conveyor_belt_plus.registry.ComponentContent;
 import pureneko.conveyor_belt_plus.util.BeltLayout;
 
-/** The first notch starts at the preview's default inlet. Subsequent notches use a world-space direction. */
+/** The wheel follows the loose end of a draft, including a new upstream outlet. */
 public final class BeltTurnInput {
     private BeltTurnInput() {}
 
@@ -46,6 +46,13 @@ public final class BeltTurnInput {
         if (start == null || facing == null || facing.getAxis().isVertical()
                 || origin != null && !origin.dimension().equals(mc.level.dimension())) return false;
         Direction base = ComponentContent.BELT_APPROACH.get(stack);
+        boolean reverse = Boolean.TRUE.equals(ComponentContent.BELT_REVERSE.get(stack));
+        if (hit != null && hit.getType() == HitResult.Type.BLOCK) {
+            var node = ConveyorNodeUtil.at(mc.level, hit);
+            if (node instanceof ConveyorSupportBlockEntity stand && stand.anchored()) return true;
+            if (reverse && (node instanceof ChuteBlockEntity
+                    || node == null && BeltLayout.isDevice(mc.level, hit.getBlockPos(), hit.getDirection()))) return true;
+        }
         if (base == null) {
             var points = BeltItem.getStoredMidpoints(stack, mc.level);
             var previous = points.isEmpty() ? start : points.get(points.size() - 1).getA();
@@ -60,7 +67,7 @@ public final class BeltTurnInput {
                 else if (node != null) base = side.getAxis().isHorizontal() ? side : look.getOpposite();
                 else {
                     var end = clicked.relative(side);
-                    base = BeltLayout.facing(mc.level, clicked, side, look, false, false);
+                    base = BeltLayout.facing(mc.level, clicked, side, look, false, reverse);
                     if (BeltLayout.endpoint(mc.level, end, base, clicked) == BeltLayout.End.SUPPORT)
                         base = BeltLayout.direction(previous.getCenter().subtract(end.getCenter()), base);
                 }

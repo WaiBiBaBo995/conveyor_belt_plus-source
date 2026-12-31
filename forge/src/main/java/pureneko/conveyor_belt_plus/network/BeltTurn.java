@@ -8,7 +8,7 @@ import pureneko.conveyor_belt_plus.compat.rts.RtsCompat;
 import pureneko.conveyor_belt_plus.items.BeltItem;
 import pureneko.conveyor_belt_plus.registry.ComponentContent;
 
-/** Request an inlet direction for the current draft. No target, path or bill is supplied by the client. */
+/** Request a direction at the moving endpoint. No target, path or bill is supplied by the client. */
 public record BeltTurn(BlockPos start, Direction inlet, boolean remote) {
     public static final NetworkChannel.Codec<BeltTurn> CODEC = NetworkChannel.Codec.ofStatic((buf, turn) -> {
         buf.writeBlockPos(turn.start);
