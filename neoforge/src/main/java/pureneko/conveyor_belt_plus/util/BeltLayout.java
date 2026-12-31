@@ -14,7 +14,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity.BeltData;
 import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
+import pureneko.conveyor_belt_plus.blocks.ConveyorNode;
 import pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil;
+import pureneko.conveyor_belt_plus.blocks.ConveyorSplitterBlockEntity;
 import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity;
 import pureneko.conveyor_belt_plus.config.ConveyorConfig;
 import pureneko.conveyor_belt_plus.neoforge.ConveyorFluidApi;
@@ -70,6 +72,27 @@ public record BeltLayout(End start, End end, Direction out, Direction in, BeltDa
         return type == End.SUPPORT ? pos.getCenter() : BeltData.anchor(world, pos, port);
     }
 
+    public static Tuple<Vec3, Vec3> startControl(Level world, BlockPos pos, Direction port, End type, boolean support) {
+        var node = support ? ConveyorNodeUtil.support(world, pos) : ConveyorNodeUtil.get(world, pos);
+        if (node instanceof ConveyorSupportBlockEntity stand && port.getAxis().isHorizontal()) {
+            var cut = stand.incomingCut();
+            if (cut != null) return cut;
+        }
+        return new Tuple<>(support ? pos.getCenter() : anchor(world, pos, port, type),
+                Vec3.atLowerCornerOf(port.getNormal()));
+    }
+
+    public static Tuple<Vec3, Vec3> endControl(Level world, BlockPos pos, Direction port, End type,
+                                               Direction tangent, boolean support) {
+        var node = support ? ConveyorNodeUtil.support(world, pos) : ConveyorNodeUtil.get(world, pos);
+        if (node instanceof ConveyorSupportBlockEntity stand && tangent.getAxis().isHorizontal()) {
+            var cut = stand.outgoingCut();
+            if (cut != null) return cut;
+        }
+        return new Tuple<>(support ? pos.getCenter() : inletAnchor(world, pos, port, type, tangent),
+                Vec3.atLowerCornerOf(tangent.getOpposite().getNormal()));
+    }
+
     /** A side-entering 10.56 px belt overlaps the chute rim at pixel 14 without crossing the device face at 16. */
     public static Vec3 inletAnchor(Level world, BlockPos pos, Direction port, End type, Direction tangent) {
         if (tangent != port && (type == End.CHUTE || ConveyorNodeUtil.get(world, pos) instanceof ChuteBlockEntity))
@@ -93,17 +116,53 @@ public record BeltLayout(End start, End end, Direction out, Direction in, BeltDa
         return plan(world, a, out, b, in, guides, origin, clickedEnd, approach, false, false);
     }
 
+    private static boolean freeOutlet(End kind, ConveyorNode source) {
+        return kind == End.SUPPORT || source instanceof ConveyorSupportBlockEntity stand && !stand.anchored();
+    }
+
+    /** Also used by the red preview when the requested turn is too sharp to build. */
+    public static Direction outlet(End kind, ConveyorNode source, BlockPos at, BlockPos next,
+                                   Direction out, Direction in, Direction departure) {
+        if (out.getAxis().isVertical()) return out;
+        boolean free = freeOutlet(kind, source);
+        boolean splitter = source instanceof ConveyorSplitterBlockEntity && !(source instanceof ConveyorSupportBlockEntity);
+        if (departure != null && departure.getAxis().isHorizontal() && in.getAxis().isHorizontal() && (free || splitter))
+            return departure;
+        return free ? direction(next.getCenter().subtract(at.getCenter()), out) : out;
+    }
+
+    private static boolean loaded(Level world, BlockPos a, BlockPos b, GlobalPos origin) {
+        return !a.equals(b) && world.hasChunkAt(a) && world.hasChunkAt(b)
+                && (origin == null || origin.dimension().equals(world.dimension()) && world.hasChunkAt(origin.pos()));
+    }
+
+    /** Native reverse drafts always terminate at an existing stand with a fixed inlet. */
+    static BeltLayout planUpstream(Level world, BeltConnection connection) {
+        var a = connection.start();
+        var b = connection.end();
+        if (!loaded(world, a, b, connection.origin()) || connection.target(world) == null) return null;
+        var start = endpoint(world, a, connection.out(), connection.origin().pos());
+        var guides = connection.guides();
+        var in = connection.in();
+        var out = outlet(start, connection.source(world), a, guides.isEmpty() ? b : guides.getFirst().getA(),
+                connection.out(), in, connection.turn());
+        var path = BeltData.createAt(a, out, b, in, guides, true, ConveyorConfig.minimumBeltTurnRadius(), 0,
+                startControl(world, a, out, start, connection.supportStart()),
+                endControl(world, b, in, End.EXISTING, in, true));
+        if (path == null) return null;
+        var centre = BeltData.createAt(a, out, b, in, guides, false, 0, 0, a.getCenter(), b.getCenter());
+        return finish(world, a, out, b, in, guides, start, End.EXISTING, path, centre, false);
+    }
+
+    /** SolarFlare 1.0.0 adjusts the first direction() and both Vec3 createAt() calls in this overload. */
     public static BeltLayout plan(Level world, BlockPos a, Direction out, BlockPos b, Direction in,
                                   List<Tuple<BlockPos, Direction>> guides, GlobalPos origin, BlockPos clickedEnd,
                                   Direction approach, boolean supportStart, boolean supportEnd) {
-        if (a.equals(b) || !world.hasChunkAt(a) || !world.hasChunkAt(b)) return null;
-        if (origin != null && (!origin.dimension().equals(world.dimension()) || !world.hasChunkAt(origin.pos()))) return null;
+        if (!loaded(world, a, b, origin)) return null;
         var start = endpoint(world, a, out, origin == null ? null : origin.pos());
         var end = endpoint(world, b, in, clickedEnd);
         var source = supportStart ? ConveyorNodeUtil.support(world, a) : ConveyorNodeUtil.get(world, a);
-        boolean freeStart = start == End.SUPPORT || source instanceof ConveyorSupportBlockEntity support
-                && !support.anchored();
-        if (freeStart && out.getAxis().isHorizontal())
+        if (freeOutlet(start, source) && out.getAxis().isHorizontal())
             out = direction((guides.isEmpty() ? b : guides.getFirst().getA()).getCenter().subtract(a.getCenter()), out);
         if (end == End.SUPPORT && in.getAxis().isHorizontal())
             in = direction((guides.isEmpty() ? a : guides.getLast().getA()).getCenter().subtract(b.getCenter()), in);
@@ -112,13 +171,24 @@ public record BeltLayout(End start, End end, Direction out, Direction in, BeltDa
         var tangent = approach == null || approach.getAxis().isVertical() || out.getAxis().isVertical()
                 || in.getAxis().isVertical() ? in : approach;
         if (!fixed) in = tangent;
-        var from = supportStart ? a.getCenter() : anchor(world, a, out, start);
-        var to = supportEnd ? b.getCenter() : inletAnchor(world, b, in, end, tangent);
-        var path = BeltData.createAt(a, out, b, tangent, guides, true, ConveyorConfig.minimumBeltTurnRadius(),
-                0, from, to);
+        var from = startControl(world, a, out, start, supportStart);
+        var to = endControl(world, b, in, end, tangent, supportEnd);
+        // A retained cut can have a non-axial tangent. Keep both controls intact in that case.
+        var path = from.getB().equals(Vec3.atLowerCornerOf(out.getNormal()))
+                && to.getB().equals(Vec3.atLowerCornerOf(tangent.getOpposite().getNormal()))
+                ? BeltData.createAt(a, out, b, tangent, guides, true, ConveyorConfig.minimumBeltTurnRadius(),
+                        0, from.getA(), to.getA())
+                : BeltData.createAt(a, out, b, tangent, guides, true, ConveyorConfig.minimumBeltTurnRadius(),
+                        0, from, to);
         if (path == null) return null;
         // Artwork extends into a chute by half a block. Charge by the centre-to-centre curve.
         var centre = BeltData.createAt(a, out, b, tangent, guides, false, 0, 0, a.getCenter(), b.getCenter());
+        return finish(world, a, out, b, in, guides, start, end, path, centre, fixed && tangent == in.getOpposite());
+    }
+
+    private static BeltLayout finish(Level world, BlockPos a, Direction out, BlockPos b, Direction in,
+                                     List<Tuple<BlockPos, Direction>> guides, End start, End end,
+                                     BeltData path, BeltData centre, boolean throughDevice) {
         if (centre == null || !Double.isFinite(centre.totalLength())) return null;
         var span = ConveyorConfig.maxSpan();
         int count = units(centre.totalLength(), span);
@@ -163,7 +233,7 @@ public record BeltLayout(End start, End end, Direction out, Direction in, BeltDa
             if (!replaceable(world, pos)) { blocked = pos; break; }
         }
         if (blocked == null) {
-            if (fixed && tangent == in.getOpposite()) blocked = b.relative(in.getOpposite());
+            if (throughDevice) blocked = b.relative(in.getOpposite());
             else blocked = deviceCollision(world, a, b, path);
         }
         return new BeltLayout(start, end, out, in, path, count, Map.copyOf(braces), Map.copyOf(place), blocked, List.copyOf(cuts));

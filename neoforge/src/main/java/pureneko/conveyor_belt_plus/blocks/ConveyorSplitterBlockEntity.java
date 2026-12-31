@@ -5,6 +5,7 @@ import pureneko.conveyor_belt_plus.registry.BlockContent;
 import pureneko.conveyor_belt_plus.registry.BlockEntitiesContent;
 import pureneko.conveyor_belt_plus.client.renderers.ChuteBeltRenderer;
 import pureneko.conveyor_belt_plus.util.BeltTiers;
+import pureneko.conveyor_belt_plus.util.BeltLayout;
 import pureneko.conveyor_belt_plus.util.BeltTransport;
 import pureneko.conveyor_belt_plus.util.TransportStacks;
 import pureneko.conveyor_belt_plus.util.SplitDistribution;
@@ -229,7 +230,33 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
             var target = ConveyorNodeUtil.inlet(world, route.target, route.targetPort);
             if (target == null || !target.hasInputPort(route.targetPort))
                 detach(port, stack -> drop(world, worldPosition, stack));
+            else if (route.checkJoin && this instanceof ConveyorSupportBlockEntity start
+                    && target instanceof ConveyorSupportBlockEntity end)
+                repairSavedJoin(world, route, start, end);
         }
+    }
+
+    /** Older repairs between two cuts were saved as centre-to-centre curves.
+     * Only replace that bridge, never the sliced neighbours or their cargo. */
+    private void repairSavedJoin(Level world, Route route, ConveyorSupportBlockEntity start,
+                                 ConveyorSupportBlockEntity end) {
+        if (hasIncoming() && !world.hasChunkAt(incomingSources.values().iterator().next())) return;
+        route.checkJoin = false;
+        var shape = route.mounts.shape();
+        if (shape == null || shape.from() != 0 || shape.to() != 1 || shape.controls().size() != 4
+                || !shape.controls().getFirst().equals(worldPosition.getCenter())
+                || !shape.controls().get(2).equals(route.target.getCenter())
+                || !worldPosition.equals(end.inputs().get(route.targetPort))
+                || start.incomingCut() == null && end.outgoingCut() == null) return;
+        var plan = BeltLayout.plan(world, worldPosition, route.port, route.target, route.targetPort,
+                List.of(), null, null, null, true, true);
+        if (plan == null || plan.blocked() != null) return;
+        var aligned = route.mounts.withShape(plan.path());
+        if (shape.equals(aligned.shape())) return;
+        route.mounts = aligned;
+        route.beltData = plan.path();
+        route.renderedModel = null;
+        changedRoute();
     }
 
     private void moveItemsOnRoute(Level world, Route route) {
@@ -617,6 +644,7 @@ public class ConveyorSplitterBlockEntity extends BlockEntity
         private final List<BlockPos> supports;
         private int beltTier;
         private BeltMounts mounts = BeltMounts.LEGACY;
+        private boolean checkJoin = true;
         private final Deque<ChuteBlockEntity.BeltItem> movingItems = new ArrayDeque<>();
         private ChuteBlockEntity.BeltData beltData;
         public ChuteBeltRenderer.Quad[] renderedModel;

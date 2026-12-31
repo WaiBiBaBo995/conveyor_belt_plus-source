@@ -237,6 +237,137 @@ public final class BeltRemovalTests {
     }
 
     @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void rejoinOffCentreCuts(GameTestHelper t) {
+        var w = t.getLevel();
+        for (var dir : List.of(EAST, WEST, SOUTH, NORTH)) {
+            int rise = dir == SOUTH ? 1 : dir == NORTH ? -1 : 0;
+            var side = dir.getClockWise();
+            // Aim down above the template's barrier roof, including on the uphill lane.
+            var middle = t.absolutePos(new BlockPos(7, 165 + 5 * dir.get2DDataValue(), 7));
+            var a = middle.relative(dir.getOpposite(), 6);
+            var first = a.relative(dir, 4);
+            var second = a.relative(dir, 8).relative(side).above(rise);
+            var b = second.relative(dir, 4);
+            for (var pos : List.of(a, first, second, b)) w.setBlockAndUpdate(pos, BeltLayout.support(dir));
+
+            // A three-unit receipt with four-block spans keeps both cuts in the same test area.
+            join(t, a, dir, b, List.of(first, second), 3);
+            var source = ConveyorNodeUtil.support(w, a);
+            var left = ConveyorNodeUtil.support(w, first);
+            var right = ConveyorNodeUtil.support(w, second);
+            var arc = source.pickupAccess(dir).data().arcPath();
+            var player = lookDown(t, middle);
+            player.setPos(arc.position(.5).add(0, 1.5, 0));
+            t.assertTrue(fastMine(player, new BeltLink.Key(a, dir), false), "cut middle span " + dir);
+            var before = source.pickupAccess(dir).data();
+            var after = right.pickupAccess(dir).data();
+            t.assertTrue(before.arcPath().position(1).distanceTo(first.getCenter()) > .1
+                    && after.arcPath().position(0).distanceTo(second.getCenter()) > .1, "off-centre cuts " + dir);
+
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.BELT.get()));
+            // Repair both slopes from downstream, retaining one forward Shift-click compatibility case.
+            boolean reverse = rise != 0;
+            t.assertTrue(BeltBuildTests.click(player, reverse ? second : first, UP), "start at retained end " + dir);
+            player.setShiftKeyDown(dir == WEST);
+            t.assertTrue(BeltBuildTests.click(player, reverse ? first : second, UP) && player.getMainHandItem().isEmpty(),
+                    "complete missing span " + dir);
+            var bridge = left.pickupAccess(dir).data();
+            assertJoin(t, before, bridge, "first " + dir);
+            assertJoin(t, bridge, after, "second " + dir);
+            var loaded = reloadPath(left, dir);
+            assertJoin(t, reloadPath(source, dir), loaded, "reloaded first " + dir);
+            assertJoin(t, loaded, reloadPath(right, dir), "reloaded second " + dir);
+
+            // Simulate an already repaired world saved by the centre-snapping builder.
+            var old = ChuteBlockEntity.BeltData.createAt(first, dir, second, dir.getOpposite(),
+                    List.of(), false, 0, 0, first.getCenter(), second.getCenter());
+            var paint = BeltPaint.EMPTY.fill(0, .5, 0x0080ff);
+            left.setBeltPaint(dir, paint);
+            left.retainCargo(dir, .05f, new ItemStack(Items.DIAMOND, 7));
+            var saved = left.saveWithFullMetadata(w.registryAccess());
+            left.link(dir).mounts().withShape(old).write(
+                    saved.getList("outgoing", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0));
+            left.loadWithComponents(saved, w.registryAccess());
+            t.assertTrue(left.pickupAccess(dir).data().arcPath().position(0).equals(first.getCenter()),
+                    "old bridge starts at block centre");
+            for (int i = 0; i < 40; i++) left.tick(w, first, left.getBlockState(), left);
+            var repaired = reloadPath(left, dir);
+            assertJoin(t, before, repaired, "old save first " + dir);
+            assertJoin(t, repaired, after, "old save second " + dir);
+            t.assertTrue(left.link(dir).mounts().paint().equals(paint) && left.link(dir).mounts().units() == 1
+                    && left.pickupAccess(dir).items().size() == 1
+                    && left.pickupAccess(dir).items().getFirst().stack.getCount() == 7,
+                    "aligning an old repair keeps paint, cost and cargo");
+        }
+        t.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void shortRetainedSpans(GameTestHelper t) {
+        var world = t.getLevel();
+        for (boolean keepStart : List.of(true, false)) {
+            var start = t.absolutePos(new BlockPos(2, keepStart ? 190 : 195, 3));
+            var end = start.east(9).south(2);
+            var cut = keepStart ? start.east() : end.west();
+            for (var pos : List.of(start, cut, end)) world.setBlockAndUpdate(pos, BeltLayout.support(EAST));
+            join(t, start, EAST, end, List.of(cut), 2);
+            var source = ConveyorNodeUtil.support(world, start);
+            var original = source.pickupAccess(EAST).data();
+            var player = lookDown(t, start);
+            player.setPos(original.arcPath().position(.5).add(0, 1.5, 0));
+            t.assertTrue(fastMine(player, new BeltLink.Key(start, EAST), false), "mine longer span");
+            var kept = keepStart ? source : ConveyorNodeUtil.support(world, cut);
+            var live = kept.pickupAccess(EAST).data();
+            for (var data : List.of(live, reloadPath(kept, EAST))) {
+                t.assertTrue(data.totalLength() > .9 && data.totalLength() < 1, "sub-block arc between adjacent stands");
+                var first = data.allPoints().getFirst();
+                var last = data.allPoints().getLast();
+                t.assertTrue((keepStart ? first : last).getB().equals(
+                        (keepStart ? original.allPoints().getFirst() : original.allPoints().getLast()).getB()),
+                        "uncut port keeps its exact tangent");
+                var cutTangent = (keepStart ? last : first).getB();
+                t.assertTrue(cutTangent.x > .95 && cutTangent.z > .01
+                        && Math.abs(cutTangent.length() - 1) < 1e-8, "curved cut direction " + cutTangent);
+            }
+        }
+
+        // An even smaller window can fit entirely within a single cached edge.
+        var a = new BlockPos(0, 0, 0);
+        for (var dir : List.of(EAST, UP, DOWN)) {
+            var b = dir == EAST ? a.east(8).above(3) : a.relative(dir, 8);
+            var original = ChuteBlockEntity.BeltData.createAt(a, dir, b, dir.getOpposite(),
+                    List.of(), false, 0, 0, a.getCenter(), b.getCenter());
+            var tiny = BeltShape.of(original).slice(.25, .75).slice(.5, .500001).path();
+            var travel = tiny.arcPath().position(1).subtract(tiny.arcPath().position(0));
+            t.assertTrue(travel.length() > 0 && travel.length() < 1e-4
+                    && tiny.isVertical() == dir.getAxis().isVertical(), "tiny incline or lift " + dir);
+            for (var point : tiny.allPoints())
+                t.assertTrue(Math.abs(point.getB().length() - 1) < 1e-8
+                        && point.getB().dot(travel) > .999 * travel.length(), "short slice faces forward " + dir);
+        }
+        t.succeed();
+    }
+
+    private static void assertJoin(GameTestHelper t, ChuteBlockEntity.BeltData before,
+                                   ChuteBlockEntity.BeltData after, String label) {
+        var end = before.allPoints().getLast();
+        var start = after.allPoints().getFirst();
+        t.assertTrue(before.arcPath().position(1).distanceToSqr(after.arcPath().position(0)) < 1e-12,
+                label + " position " + end.getA() + " / " + start.getA());
+        t.assertTrue(end.getB().distanceToSqr(start.getB()) < 1e-8,
+                label + " tangent " + end.getB() + " / " + start.getB());
+    }
+
+    private static ChuteBlockEntity.BeltData reloadPath(ConveyorSupportBlockEntity stand, Direction dir) {
+        // A fresh instance cannot reuse the old route's cached geometry.
+        var copy = new ConveyorSupportBlockEntity(stand.getBlockPos(), stand.getBlockState());
+        copy.setLevel(stand.getLevel());
+        var registry = stand.getLevel().registryAccess();
+        copy.loadWithComponents(stand.saveWithFullMetadata(registry), registry);
+        return copy.pickupAccess(dir).data();
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
     public static void independentMiningHardness(GameTestHelper t) {
         var world = t.getLevel();
         var at = t.absolutePos(new BlockPos(2, 2, 2));

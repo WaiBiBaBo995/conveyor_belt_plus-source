@@ -1,3 +1,41 @@
+# Conveyor Belt Plus 3.9.3 · NeoForge 1.21.1
+
+## 中文
+
+### 修复断口与延长线路
+
+- 拆掉最后一段后，可以先点空支架、地面或容器，再点旧带末端。新段沿原方向送货，等待中的货物会在下游有空位时继续前进。
+- 补回中间缺段时，两侧断口先点哪边都行。滚轮只调整自由端，之前的滚轮操作不会把断口转向已占用的一侧。
+- 两个入口或两个出口相接时，会提示方向冲突，原线路、选点和材料都保留。需要合流或分流时请使用分流器。已有传送带从中间穿过的支架不能用作端点。
+- 选定第一端后，直接右键支架即可完成连接，按住 Shift 也可以。先点只有出带的支架可向上游反拉。未选点时，拿更高级的传送带按住 Shift 右键仍可升级原线路。
+
+### 带面与模组联动
+
+- 弯道和坡道按实际切点和角度接合，修复极短残段扭曲、变薄的问题。读档时，符合条件的旧补接段会自动对齐，保留染色、用料记录和货物。
+- RTS 建造模式下，右键拖动画面、松开完成选点和升级各自独立。修复带面遮住支架时误投料、误升级的问题。预览与服务端使用相同的路线和材料计算。
+- 修复与 SolarFlare 1.0.0 一起启动时的 `BeltEndpointMixin` 报错，恢复反向建造、转弯和预览兼容。先选机器输入口时，右键支架添加曲线支点，Shift＋右键支架完成连接。
+
+升级前请备份世界，客户端和服务端同时换用 NeoForge 1.21.1 的 3.9.3，使用 Java 21。
+
+## English
+
+### Repairing and extending belts
+
+- After removing the last span, you can select an empty support, ground or container before clicking the old belt's tail. The new span follows the original flow. Waiting cargo resumes when there is room downstream.
+- Click the two sides of a gap in either order. Scrolling adjusts the free end. An earlier wheel turn can no longer redirect a fixed joint into an occupied port.
+- Joining two inlets or two outlets shows a direction warning and preserves both lines, your selection and materials. Use a splitter to merge or branch. A support under a through belt cannot serve as an endpoint.
+- Right-click a support to finish a run, with or without Shift. Start at a support with only an outgoing belt to extend upstream. With no selection, Shift + right-click with a higher tier still upgrades the existing line.
+
+### Rendering and mod integration
+
+- Repaired bends and slopes meet the original cut positions and angles. Very short sections keep their width and thickness. Eligible older repairs realign on load while retaining paint, material costs and cargo.
+- RTS Building distinguishes dragging the camera, finishing a run and upgrading. A tread covering a support no longer intercepts the click as a cargo insertion or upgrade. The preview and server share route and cost calculations.
+- Fixed a startup crash in SolarFlare 1.0.0's `BeltEndpointMixin` and restored input-first construction, turning and previews. After selecting a machine input, right-click a support to add a guide or Shift + right-click it to finish.
+
+Back up the world and install 3.9.3 for NeoForge 1.21.1 on both client and server. Use Java 21.
+
+---
+
 # Conveyor Belt Plus 3.9.2 · NeoForge 1.21.1
 
 ## 中文

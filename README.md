@@ -1,6 +1,6 @@
 # Conveyor Belt Plus （English）
 
-Conveyor Belt Plus 3.9.2 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
+Conveyor Belt Plus 3.9.3 runs on Minecraft 1.21.1 with NeoForge and Java 21. This project extends SimpleBelts. The independent Minecraft 1.20.1 Forge port uses Java 17. The mod ID is `conveyor_belt_plus`, the package is `pureneko.conveyor_belt_plus` and the entry point is `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`.
 
 JEI, Jade and RTS Building are optional. Replace the previous jar rather than installing two versions together, and back up existing worlds before upgrading.
 
@@ -10,6 +10,10 @@ Conveyor Belt Plus contains adapted code and behavior derived from [SimpleBelts]
 
 The upstream CC BY 4.0 license includes its warranty disclaimer. Project-original material remains available under the MIT License in `LICENSE`; the attribution and license terms above continue to apply to the adapted SimpleBelts material.
 
+
+## 3.9.3 Reconnecting belts
+
+Repair a gap or replace the last span by clicking either end first. For example, with A → B in place, select an empty support C and then the tail at B to build A → B → C. Scrolling leaves fixed joints alone. Use a splitter to merge or branch. See the [changelog](CHANGELOG.md).
 
 ## 3.9.2 Rendering fixes
 
@@ -42,14 +46,17 @@ Use an official Dye Depot 2.1.3 jar with NeoForge 21.1.209+ for the optional dye
 
 Install the same jar on the server and all clients. Hold a belt and right-click the start, then the destination. Aim at an inventory or tank face to attach an interface, including the top and bottom for straight lifts. An existing interface or splitter port needs no additional interface. Click ordinary terrain to place a support in the adjacent space. Both open ends need their own support.
 
-- Right-click a support while drawing to add a guide. Sneak and right-click it to finish there. Start a new run from a waiting end to continue it. Cargo waits on the incoming belt until the continuation has room.
+- **Extend downstream.** Right-click the end of the incoming belt and the new destination in either order. Cargo waits at the join until the next belt has room.
+- **Extend upstream.** Right-click a support with only an outgoing belt, then right-click the new source. Cargo flows from the second point into the first and continues along the existing belt. With no point selected, Shift + right-click with a higher-tier belt upgrades the outgoing belt.
+- **Finish at a support.** After selecting the first point, right-click the other support with or without Shift. Each click on a valid second support completes a run. For another turn, start another run there. A support carrying a belt through the middle of a run cannot serve as an endpoint. Older routes and drafts retain their saved guides.
+- **SolarFlare machine inputs.** If you select a SolarFlare machine input first, right-click a support to add a guide. Shift + right-click a support to use it as the source, or right-click a machine output.
 - Sneak and right-click air to discard the draft. The preview shows costs, new support positions and blocked positions. A shortage, obstruction or denied placement cancels construction and keeps the draft for retry.
-- The server setting `belt.max_span` defaults to 16. New lines cost one belt per started span of the total path, measured between block centers along the curve. Turns, slopes and vertical lifts count. Guides do not round up individual sections. A support is placed at each complete span before the destination, counting from the start. A support already at that position is reused.
+- The server setting `belt.max_span` defaults to 16. Each run costs one belt per started span, measured between block centers along the curve. Turns, slopes and vertical lifts count. A support is placed at each complete span before the destination, counting from the source. A support already at that position is reused.
 - Setting `max_span = 0` under `[belt]` disables automatic intermediate supports and restores one belt per run. Free ends still need stands. Existing lines retain their original cost for upgrades and refunds. Older lines cost one belt. Mining an intermediate support leaves the line running.
 
 | Run at the default span | Belts | New supports |
 | --- | ---: | ---: |
-| 12 blocks, a turn on an existing guide | 1 | 0 |
+| 12 blocks between existing supports | 1 | 0 |
 | 16 blocks, two equipment ports | 1 | 0 |
 | 17 or 32 blocks, two equipment ports | 2 | 1 at block 16 |
 | 32 blocks, one open end | 2 | 2 |
@@ -57,9 +64,9 @@ Install the same jar on the server and all clients. Hold a belt and right-click 
 
 The table excludes interfaces. A device needs one if its port has no interface yet.
 
-After selecting a start, scroll up or down to turn the approach 90° clockwise or counterclockwise. The destination stays in place. Shift-scroll changes the hotbar slot. Material counts are shown just above the hotbar.
+After choosing the first point, scroll up or down to rotate the destination's inlet 90° clockwise or counterclockwise. When building upstream, the wheel turns the new source's outlet. Fixed interfaces keep their facing. Shift-scroll changes the hotbar slot. Material counts are shown just above the hotbar.
 
-Hold attack on the belt to mine a section. Automatic supports, guides that replace a charged support and joins stop the cut. A bend alone does not. Ctrl + attack crosses joins and stops at equipment, splitters and free ends. Release or look away to cancel. Belts and cargo drop at the hit, with only cargo in creative. The stands and interfaces stay. To repair a gap, right-click the upstream support with a belt, then sneak and right-click the downstream support. All nine interfaces, the support and the splitter use the `minecraft:mineable/pickaxe` tag.
+Hold attack on the belt to mine a section. Automatic supports, guides that replace a charged support and joins stop the cut. A bend alone does not. Ctrl + attack crosses joins and stops at equipment, splitters and free ends. Release or look away to cancel. Belts and cargo drop at the hit, with only cargo in creative. The stands and interfaces stay. To repair a gap, hold a belt and right-click the two exposed supports in either order. The new section meets the retained ends at their original positions and angles. All nine interfaces, the support and the splitter use the `minecraft:mineable/pickaxe` tag.
 
 Place a support and an interface in the same cell in either order. Aim at the part to interact or mine it. An idle interface can unload a waiting end. A through route keeps running independently.
 
@@ -102,7 +109,7 @@ Only connected belts transfer items. A rejected packet waits at the belt end. Th
 - Failed belt construction restores reserved interfaces to their original inventory/offhand slots and retains the held belt and retry draft, including with a full inventory. RTS supports insertion from held stacks and selected linked-storage items, as well as construction rollback.
 - Player-oriented tooltips: purpose, current statistics, basic controls, and Ctrl for extra help.
 
-- After the first endpoint is selected in RTS, drag the right mouse button to move the camera without connecting; release without dragging to place the second endpoint. First-endpoint, support, upgrade and reset actions keep their existing behavior.
+- After selecting the first point in RTS, right-drag to move the camera. Release without dragging to connect the second point, including when aiming at a support.
 
 - Optional RTS Building integration: continuous cursor/air construction previews, vertical placement with Shift, body upgrades and interface replacement, flashing upgrade previews and pickable cargo outlines. Builder drafts survive material extraction and upgrades. Refunds prefer linked storage, then player inventory, then drop overflow; all actions validate server materials, camera, range and permissions.
 - Optional Jade 15.10.6 integration: splitter buffer contents/count, chute filter icons, a text-only chute redstone mode line, and the aimed-at belt packet/count, using existing client synchronization without a new polling channel. Chute redstone mode has its own Jade display toggle.
@@ -119,7 +126,7 @@ The built-in configuration screen is registered: Mods → Conveyor Belt Plus →
 
 Belt speeds range from 0.1 to 64 blocks/s. Set chute.<tier>.items to 1..4096 and filters to 1..54. Existing items values take priority. The old stacks defaults 1/4/8 become 64 for each tier. Other old counts are multiplied by 64 once, after a backup. Matching components can be combined across slots. Receivers accept partial batches. Rules beyond a reduced capacity remain saved but inactive.
 
-`belt.minimum_angle` and `belt.minimum_turn_radius` are reset at each explicitly selected conveyor support, so every endpoint-to-support section is checked independently. A value of `0` disables that individual limit; basic path geometry and endpoint direction checks remain active.
+`belt.minimum_angle` and `belt.minimum_turn_radius` apply to each new run. A value of `0` disables that individual limit. Basic path geometry and endpoint direction checks remain active.
 
 `fluid_chute.<standard|advanced|ultimate>.millibuckets` sets the fluid batch size (1..1048576 mB); `.filters` sets each fluid rule limit (1..54). Universal interfaces use the item and fluid settings for the respective tab.
 
@@ -166,7 +173,7 @@ Create a complete source distribution, including the Gradle wrapper, resources, 
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.2-source.zip`.
+This runs all checks and writes `build/distributions/conveyor_belt_plus-3.9.3-source.zip`.
 On Linux/macOS use `./gradlew` in place of `.\gradlew.bat`. Extract the archive, enter its root
 directory and run the same build command. Java 21 and internet access to download Gradle and
 dependencies are required on a new machine. Build caches, local worlds, IDE settings, reference
@@ -177,7 +184,7 @@ Earlier notes describe those releases; current loader requirements and config fo
 
 # Conveyor Belt Plus （中文）
 
-Conveyor Belt Plus 3.9.2 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
+Conveyor Belt Plus 3.9.3 基于 SimpleBelts，适用于 Minecraft 1.21.1、NeoForge 和 Java 21。Minecraft 1.20.1 的 Forge 移植版独立维护。模组 ID 为 `conveyor_belt_plus`，Java 包为 `pureneko.conveyor_belt_plus`，入口类为 `pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus`。
 
 JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同时安装两个版本，并在升级前备份现有世界。
 
@@ -186,6 +193,10 @@ JEI、Jade 和 RTS Building 是可选的。请替换之前的 jar，而不是同
 Conveyor Belt Plus 包含改编自 [SimpleBelts](https://github.com/Rearth/SimpleBelts) 的代码和行为实现，原作者/维护者为 [Rearth](https://github.com/Rearth)。上游内容采用 [Creative Commons Attribution 4.0 International（CC BY 4.0）许可证](https://github.com/Rearth/SimpleBelts/blob/master/LICENSE)。本项目是独立的移植和扩展：相关内容已针对支持的 Minecraft/NeoForge 版本、包结构和功能进行修改，并由 Conveyor Belt Plus 贡献者加入了额外修复和功能；这不表示 Rearth 对本项目的背书。
 
 上游 CC BY 4.0 许可证包含其“按现状提供”的免责声明。项目原创内容继续按照本项目 `LICENSE` 中的 MIT 许可证提供；上述署名和许可证条款仍适用于改编自 SimpleBelts 的内容。
+
+## 3.9.3 断口续接
+
+补回中间或末尾的一段时，先点哪一端都可以。例如已有 A → B，先点空支架 C，再点带尾 B，接好后货物仍按 A → B → C 前进。滚轮不会改变已有断口的方向。两个入口或两个出口不能直接相接，需要合流或分流时请使用分流器。详见[更新日志](CHANGELOG.md)。
 
 ## 3.9.2 渲染修复
 
@@ -207,20 +218,23 @@ splitter_hardness = 3.0
 support_hardness = 2.0
 ```
 
-联动版本为 Dye Depot 2.1.3，搭配 NeoForge 21.1.209+。客户端和服务端请同时更新至 3.9.2。
+联动版本为 Dye Depot 2.1.3，搭配 NeoForge 21.1.209+。客户端和服务端请同时更新至 3.9.3。
 
 ## 铺设与回收
 
 客户端和服务端使用同一版本。手持传送带，依次右键起点和终点。点击容器、储罐或机器的可连接面会自动安装接口。直接点击设备顶面、底面可连接上下对齐的垂直带。已有接口和分流器端口无需再装接口。点击普通方块会在所点面的相邻位置放置支架，空地起点和终点都要用支架。
 
-- 拉线途中右键已有支架可添加转向点，潜行右键支架可在此结束。再从末端支架起步即可续接。没有后续线路或后续线路已满时，货物停在带尾等待。
+- **向下游续接**时，右键只有进带的末端支架和新终点，顺序不限。后续线路接通且有空位时，带尾等待的货物会继续运输。
+- **向上游反拉**时，先右键只有出带的支架，再右键新起点。货物从第二次点击的位置送往第一次点击的支架，再沿原线路前进。尚未选点时，拿更高级的传送带按住 Shift 右键该支架，仍可升级原出带。
+- **接到支架**时，选定第一端后直接右键另一端支架即可，按住 Shift 也能完成连接。需要继续转弯时，再从该支架拉下一段。已有传送带穿过的中间支架不能作为端点。旧线路和旧草稿中的转向点仍会保留。
+- **先选 SolarFlare 机器输入口**时，右键支架可添加曲线支点。要从支架出发，按住 Shift 右键支架即可。也可以直接右键机器输出口完成连接。
 - 潜行右键空气可重置选点。预览会标出材料数量、支架位置和障碍。缺料、位置被占用或放置被拒绝时，整次取消并保留选点，可直接重试。
-- 服务端的 `belt.max_span` 默认为 16。按整条曲线的方块中心间长度除以上限，向上取整计算传送带数量。弯道、坡道和垂直段都计入总长，手选转向点不会导致分段取整。从起点开始，每满 16 格且尚未到终点时放置一个支架。该格已有支架就直接复用。
+- 服务端的 `belt.max_span` 默认为 16。每次连接都按两端方块中心间的曲线长度除以上限，向上取整计算传送带数量。弯道、坡道和垂直段都计入总长。从货物出发的起点开始，每满 16 格且尚未到终点时放置一个支架。该格已有支架就直接复用。
 - 在 `[belt]` 下设 `max_span = 0` 可关闭长度限制，每条线路只消耗一个传送带，空地端仍需支架。改配置不会追收旧线路材料。升级、拆除都按原用量计算，旧版线路按一个带处理。建好后单独挖掉中间支架，传送带仍可运行。
 
 | 默认上限下的线路 | 传送带 | 新支架 |
 | --- | ---: | ---: |
-| 全长 12 格，经已有支架转弯，两端接设备 | 1 | 0 |
+| 全长 12 格，两端已有支架 | 1 | 0 |
 | 16 格，两端接设备 | 1 | 0 |
 | 17 格或 32 格，两端接设备 | 2 | 1，放在第 16 格 |
 | 32 格，一端接设备，一端为空地 | 2 | 2 |
@@ -228,9 +242,9 @@ support_hardness = 2.0
 
 表中未计入接口。设备端尚无接口时，每端另需一个接口。
 
-选择起点后，滚轮上滑顺时针旋转末端进入方向，下滑逆时针旋转，每次 90°。末端位置和设备贴附面固定。Shift 加滚轮切换快捷栏。快捷栏上方显示建造用量。
+选择第一端后，滚轮上滑顺时针旋转终点进带方向，下滑逆时针旋转，每次 90°。反拉时，滚轮调整新起点的出带方向。固定接口的朝向不变。Shift 加滚轮切换快捷栏。快捷栏上方显示建造用量。
 
-长按左键挖带面，松开或移开准星即可取消。普通挖掘止于计费支架和续接点，跳过只用于转弯的支架。按住 Ctrl 可以穿过续接点，到设备、分流器或线路末端停止。传送带和在途货物在挖掘处掉落，创造模式只掉货物。接口和支架保留。修复时手持传送带右键上游断口支架，再潜行右键下游断口支架。九种接口、支架和分流器均有 `minecraft:mineable/pickaxe` 标签。
+长按左键挖带面，松开或移开准星即可取消。普通挖掘止于计费支架和续接点，跳过只用于转弯的支架。按住 Ctrl 可以穿过续接点，到设备、分流器或线路末端停止。传送带和在途货物在挖掘处掉落，创造模式只掉货物。接口和支架保留。修复时手持传送带，依次右键断口两侧的支架，先点哪一侧都可以。新带会对齐两侧原有带面的断点和方向。九种接口、支架和分流器均有 `minecraft:mineable/pickaxe` 标签。
 
 同一格内可以按任意顺序放置接口和支架，瞄准对应部件交互或单拆。末端停货可加装接口接入相邻设备，已贯通线路独立运行。
 
@@ -270,7 +284,7 @@ support_hardness = 2.0
 - 可选 RTS Building 1.1.7 集成：基于光标的传送带预览、跨存储抽取的每个建造者端点草稿，以及远程空手渲染物品拾取，带 RTS 范围/领地/能力检查。
 - 可选 Jade 15.10.6 集成：分流器缓冲内容/数量、滑槽过滤图标、仅文本的滑槽红石模式行，以及瞄准的传送带包裹/数量，使用现有客户端同步而不新增轮询通道。滑槽红石模式有自己的 Jade 显示开关。
 
-在 RTS 中选定第一个端点后，可按住右键拖动视角而不连接；不拖动并松开右键才放置第二端点。首次选点、支架、升级与清除草稿的操作保持现有方式。
+在 RTS 中选定第一端后，按住右键拖动可移动视角。瞄准第二端后，轻点右键并松开即可连接，瞄准支架时也一样。
 
 ## 配置
 
@@ -284,7 +298,7 @@ support_hardness = 2.0
 
 传送带速度为 0.1～64 格/秒，各接口每批 1～4096 件，过滤格 1～54 个。优先使用 chute.<等级>.items。迁移时备份原文件，旧 stacks 默认值 1/4/8 均改为 64 件，其余旧值只换算一次，乘以 64。同种且组件相同的物品可跨槽合并，接收端按容量分批入库。超出减少后容量的规则仍会保存但处于非活动状态。
 
-`belt.minimum_angle` 与 `belt.minimum_turn_radius` 会在每个手动选择的传送带支架处重新计算，因此各端点到支架之间的区段分别判断。单项设为 `0` 可关闭对应限制，但基础路径几何和端点方向检查仍然生效。
+`belt.minimum_angle` 与 `belt.minimum_turn_radius` 在每次连接时分别检查。单项设为 `0` 可关闭对应限制，基础路径几何和端点方向检查仍然生效。
 
 `fluid_chute.<standard|advanced|ultimate>.millibuckets` 设置流体批次大小（1..1048576 mB）；`.filters` 设置每个流体规则限制（1..54）。通用接口对相应标签页使用物品和流体设置。
 
@@ -332,7 +346,7 @@ support_hardness = 2.0
 .\gradlew.bat sourceZip --no-daemon --max-workers=1 --console plain
 ```
 
-这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.2-source.zip`。
+这会运行所有检查并写入 `build/distributions/conveyor_belt_plus-3.9.3-source.zip`。
 在 Linux/macOS 上使用 `./gradlew` 代替 `.\gradlew.bat`。解压归档，进入其根目录并运行相同的构建命令。在新机器上需要 Java 21 和互联网访问以下载 Gradle 和依赖。构建缓存、本地世界、IDE 设置、参考图像、之前的归档和迁移备份会被排除。`clean` 删除生成的构建输出，包括源码分发。
 
 早期说明描述了那些版本；当前加载器要求和配置格式以上文为准。

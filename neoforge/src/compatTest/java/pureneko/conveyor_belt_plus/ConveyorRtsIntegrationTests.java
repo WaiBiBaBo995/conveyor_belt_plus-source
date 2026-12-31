@@ -28,6 +28,7 @@ import pureneko.conveyor_belt_plus.blocks.*;
 import pureneko.conveyor_belt_plus.compat.rts.RtsActions;
 import pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts;
 import pureneko.conveyor_belt_plus.compat.rts.RtsCompat;
+import pureneko.conveyor_belt_plus.util.BeltLayout;
 import pureneko.conveyor_belt_plus.util.SplineUtil;
 
 /** Compiled/run only with -PwithRts=true: actual RTS 1.1.7, not a simulated API. */
@@ -124,6 +125,54 @@ public final class ConveyorRtsIntegrationTests {
                 if (chest != null) for (int slot = 0; slot < chest.getContainerSize(); slot++)
                     ctx.assertFalse(chest.getItem(slot).has(ComponentContent.BELT_START.get()), "storage has no leaked selection components");
             }
+            ctx.succeed();
+        } finally {
+            RtsBeltDrafts.reset(player);
+            RtsCameraManager.stopIfActive(player);
+            Config.ENABLE_SURVIVAL_PROGRESSION.set(progression);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = ConveyorBeltPlus.MOD_ID)
+    public static void rtsSupportEndpoints(GameTestHelper ctx) {
+        var world = ctx.getLevel();
+        var player = new FakePlayer(world, new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "ConveyorRTSJoin"));
+        boolean progression = Config.ENABLE_SURVIVAL_PROGRESSION.get();
+        try {
+            Config.ENABLE_SURVIVAL_PROGRESSION.set(false);
+            player.setGameMode(GameType.SURVIVAL);
+            player.setPos(ctx.absolutePos(new BlockPos(7, 2, 10)).getCenter());
+            RtsCameraManager.start(player);
+            RtsAPI.get().bindings().setBdNetworkEnabled(player, false);
+            var a = ctx.absolutePos(new BlockPos(2, 2, 4));
+            var b = a.east(3);
+            var c = b.east(3);
+            var d = c.east(3);
+            for (var p : java.util.List.of(a, b, c, d)) world.setBlockAndUpdate(p, BeltLayout.support(Direction.EAST));
+            var outlet = ConveyorNodeUtil.support(world, c);
+            ctx.assertTrue(outlet.connectOutgoing(Direction.EAST, d, Direction.WEST, java.util.List.of(), 1), "initial run");
+            ConveyorNodeUtil.support(world, d).connectIncoming(Direction.WEST, c);
+
+            // RTS can provide a different stack for each click. The builder alone owns the draft.
+            var first = new ItemStack(ItemContent.ADVANCED_BELT.get());
+            player.setItemInHand(InteractionHand.MAIN_HAND, first);
+            ctx.assertTrue(BeltBuildTests.click(player, c, Direction.EAST)
+                    && RtsBeltDrafts.current(player).getOrDefault(ComponentContent.BELT_REVERSE.get(), false)
+                    && !first.has(ComponentContent.BELT_REVERSE.get()) && !first.has(ComponentContent.BELT_START.get()),
+                    "reverse selection stays out of returned RTS stock");
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.ADVANCED_BELT.get()));
+            var bridge = ConveyorNodeUtil.support(world, b);
+            ctx.assertTrue(BeltBuildTests.click(player, b, Direction.EAST) && RtsBeltDrafts.current(player).isEmpty()
+                    && b.equals(outlet.inputs().get(Direction.WEST)) && bridge.outgoingBeltTier(Direction.EAST) == 2,
+                    "ordinary second click extends upstream");
+
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.ULTIMATE_BELT.get()));
+            ctx.assertTrue(BeltBuildTests.click(player, a, Direction.EAST), "start next run");
+            player.setShiftKeyDown(true);
+            ctx.assertTrue(BeltBuildTests.click(player, b, Direction.EAST) && RtsBeltDrafts.current(player).isEmpty()
+                    && a.equals(bridge.inputs().get(Direction.WEST)) && bridge.outgoingBeltTier(Direction.EAST) == 2
+                    && ConveyorNodeUtil.support(world, a).outgoingBeltTier(Direction.EAST) == 3,
+                    "Shift finishes the draft without upgrading the existing outlet");
             ctx.succeed();
         } finally {
             RtsBeltDrafts.reset(player);

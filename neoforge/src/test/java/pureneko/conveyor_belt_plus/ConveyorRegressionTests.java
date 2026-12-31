@@ -24,6 +24,7 @@ public final class ConveyorRegressionTests {
     private static int checks;
 
     public static void main(String[] args) {
+        SolarFlareMixinTests.run();
         redstone();
         check(pureneko.conveyor_belt_plus.util.TagInputHint.forText("").equals("#namespace:tag"), "empty tag field shows placeholder");
         for (String text : new String[]{"m", "minecraft:", "minecraft:logs", " "})

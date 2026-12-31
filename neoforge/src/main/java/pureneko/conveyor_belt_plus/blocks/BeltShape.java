@@ -32,9 +32,12 @@ public record BeltShape(List<Vec3> controls, double from, double to) {
         var arc = SplineUtil.ArcLengthPath.create(points);
         if (from == 0 && to == 1) return new BeltData(points, arc);
         var part = arc.slice(from, to);
+        // Uncut ends keep the exact port tangent, including a previous repair's angled joint.
+        var start = points.getFirst().getB();
+        var end = points.getLast().getB();
         return new BeltData(List.of(
-                new Tuple<>(part.position(0), part.position(.0001).subtract(part.position(0)).normalize()),
-                new Tuple<>(part.position(1), part.position(1).subtract(part.position(.9999)).normalize())), part);
+                new Tuple<>(part.position(0), from == 0 ? start : part.endpointTangent(true, start)),
+                new Tuple<>(part.position(1), to == 1 ? end : part.endpointTangent(false, end))), part);
     }
 
     void write(CompoundTag tag) {

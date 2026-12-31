@@ -222,9 +222,12 @@ public class ChuteBeltRenderer implements BlockEntityRenderer<ChuteBlockEntity> 
         }
 
         void segment(int tile, Vec3 r0, Vec3 l0, Vec3 r1, Vec3 l1, BlockPos pos, float v0, float v1) {
-            var tangent = r1.subtract(r0);
+            // Compute the normal from a unit edge so even a tiny retained slice has full thickness.
+            var edge = r1.subtract(r0);
+            double length = edge.length();
+            var tangent = length > 0 ? edge.scale(1 / length) : data.allPoints().getFirst().getB();
             var normal = tangent.cross(l0.subtract(r0)).normalize();
-            if (Math.abs(tangent.normalize().y) > .999) normal = new Vec3(0, 0, 1);
+            if (Math.abs(tangent.y) > .999) normal = new Vec3(0, 0, 1);
             var skirt = normal.scale(-.15f);
 
             double from = (tile + (double) v0) / tiles;

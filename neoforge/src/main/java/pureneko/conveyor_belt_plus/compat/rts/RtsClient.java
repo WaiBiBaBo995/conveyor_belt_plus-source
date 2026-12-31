@@ -10,6 +10,8 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil;
+import pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity;
 import pureneko.conveyor_belt_plus.client.BeltPickupTarget;
 import pureneko.conveyor_belt_plus.items.BeltItem;
 import pureneko.conveyor_belt_plus.network.RtsNetworking;
@@ -35,7 +37,13 @@ public final class RtsClient {
             }
         }
     }
-    public record View(ItemStack stack, BlockHitResult hit, Vec3 origin, Vec3 direction, Direction facing, boolean emptyHand, boolean storage) {}
+    public record View(ItemStack stack, BlockHitResult hit, Vec3 origin, Vec3 direction, Direction facing, boolean emptyHand, boolean storage) {
+        public boolean aimingAtSupport() {
+            var world = Minecraft.getInstance().level;
+            return world != null && hit.getType() == HitResult.Type.BLOCK
+                    && ConveyorNodeUtil.at(world, hit) instanceof ConveyorSupportBlockEntity;
+        }
+    }
     public static void setDraft(ItemStack stack) { draft = stack.copy(); }
     /** The selected stack is a one-item preview. RTS totals may already include the player inventory. */
     public static int available(net.minecraft.world.item.Item item, int inInventory) {
@@ -119,12 +127,12 @@ public final class RtsClient {
         if (!(view.stack.getItem() instanceof BeltItem)
                 || view.stack.get(pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_START.get()) == null
                 || view.stack.get(pureneko.conveyor_belt_plus.registry.ComponentContent.BELT_DIR.get()) == null) return false;
+        // The tread overlaps the stand. Both normal and Shift clicks finish here on release.
+        if (view.aimingAtSupport()) return true;
         if (Screen.hasShiftDown() && BeltPickupTarget.currentUpgrade() != null) return false;
         if (view.hit.getType() != HitResult.Type.BLOCK) return !Screen.hasShiftDown();
         var world = Minecraft.getInstance().level;
-        var node = pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil.at(world, view.hit);
-        if (node instanceof pureneko.conveyor_belt_plus.blocks.ConveyorSupportBlockEntity)
-            return Screen.hasShiftDown(); // normal click adds a guide, Shift finishes on the stand
+        var node = ConveyorNodeUtil.at(world, view.hit);
         var port = node instanceof pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity chute ? chute.getOwnFacing()
                 : view.hit.getDirection().getAxis().isVertical() ? view.facing.getOpposite() : view.hit.getDirection();
         return !Screen.hasShiftDown() || node == null || node.outgoingBeltTier(port) <= 0;
@@ -157,7 +165,7 @@ public final class RtsClient {
 
     private static boolean act(View view) {
         if (BeltPickupTarget.paintRemote(view.origin, view.direction, view.stack, view.storage)) return true;
-        var upgrade = BeltPickupTarget.currentUpgrade();
+        var upgrade = view.aimingAtSupport() ? null : BeltPickupTarget.currentUpgrade();
         if (Screen.hasShiftDown() && upgrade != null) {
             PacketDistributor.sendToServer(new pureneko.conveyor_belt_plus.network.RtsActionNetworking.Action(upgrade.owner(),upgrade.port(),
                     view.origin,view.direction,Vec3.ZERO,view.stack.copyWithCount(1),true,true,view.storage));

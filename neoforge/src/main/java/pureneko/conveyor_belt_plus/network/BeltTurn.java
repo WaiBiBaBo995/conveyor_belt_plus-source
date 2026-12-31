@@ -13,7 +13,7 @@ import pureneko.conveyor_belt_plus.items.BeltItem;
 import pureneko.conveyor_belt_plus.registry.ComponentContent;
 import pureneko.conveyor_belt_plus.registry.ConveyorBeltPlus;
 
-/** Request an inlet direction for the current draft. No target, path or bill is supplied by the client. */
+/** Request a direction at the moving endpoint. No target, path or bill is supplied by the client. */
 public record BeltTurn(BlockPos start, Direction inlet, boolean remote) implements CustomPacketPayload {
     public static final Type<BeltTurn> ID = new Type<>(ConveyorBeltPlus.id("belt_turn"));
     public static final StreamCodec<RegistryFriendlyByteBuf, BeltTurn> CODEC = StreamCodec.of((buf, turn) -> {

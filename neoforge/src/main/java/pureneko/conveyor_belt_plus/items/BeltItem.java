@@ -6,6 +6,8 @@ import pureneko.conveyor_belt_plus.blocks.ChuteBlockEntity;
 import pureneko.conveyor_belt_plus.blocks.ConveyorNodeUtil;
 import pureneko.conveyor_belt_plus.util.BeltTiers;
 import pureneko.conveyor_belt_plus.util.BeltLayout;
+import pureneko.conveyor_belt_plus.util.BeltConnection;
+import pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts;
 import pureneko.conveyor_belt_plus.util.BeltPlacement;
 import pureneko.conveyor_belt_plus.util.BeltSupplies;
 import pureneko.conveyor_belt_plus.blocks.BeltMounts;
@@ -55,12 +57,7 @@ public class BeltItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level world, Player user, net.minecraft.world.InteractionHand hand) {
         if (!world.isClientSide && user.isShiftKeyDown()) {
             var stack = user.getItemInHand(hand);
-            stack.remove(ComponentContent.MIDPOINTS.get());
-            stack.remove(ComponentContent.BELT_SUPPORT.get());
-            stack.remove(ComponentContent.BELT_START.get());
-            stack.remove(ComponentContent.BELT_DIR.get());
-            stack.remove(ComponentContent.BELT_APPROACH.get());
-            stack.remove(ComponentContent.BELT_ORIGIN.get());
+            RtsBeltDrafts.clearSelection(stack);
             user.displayClientMessage(Component.translatable("message.conveyor_belt_plus.reset"), true);
         }
         return super.use(world, user, hand);
@@ -89,11 +86,20 @@ public class BeltItem extends Item {
         if (pureneko.conveyor_belt_plus.compat.rts.RtsCompat.active(player)) {
             var node = ConveyorNodeUtil.at(context);
             var port = node instanceof ChuteBlockEntity chute ? chute.getOwnFacing() : interactionPort(context);
-            if (player.isShiftKeyDown() && node != null && node.outgoingBeltTier(port) > 0)
-                return useEndpoint(context); // An upgrade must not consume/reset the independent RTS construction draft.
-            return pureneko.conveyor_belt_plus.compat.rts.RtsBeltDrafts.use(player, stack, () -> useEndpoint(context));
+            if (node instanceof ConveyorSupportBlockEntity stand) port = stand.continuation(port);
+            boolean finishingAtStand = node instanceof ConveyorSupportBlockEntity && RtsBeltDrafts.current(player).is(stack.getItem());
+            if (player.isShiftKeyDown() && !finishingAtStand && node != null && node.outgoingBeltTier(port) > 0)
+                return upgrade(context, port, node.outgoingBeltTier(port)); // Do not interpret either construction draft.
+            return RtsBeltDrafts.use(player, stack, () -> useEndpoint(context));
         }
         return useEndpoint(context);
+    }
+
+    private InteractionResult upgrade(UseOnContext context, Direction port, int currentTier) {
+        if (pureneko.conveyor_belt_plus.blocks.UpgradeInteractions.belt(context.getLevel(), context.getClickedPos(),
+                port, context.getPlayer(), context.getItemInHand(), beltTier)) return InteractionResult.SUCCESS;
+        if (currentTier >= beltTier) fail(context.getPlayer(), "upgrade_requires_higher");
+        return InteractionResult.FAIL;
     }
 
     private InteractionResult useEndpoint(UseOnContext context) {
@@ -104,107 +110,78 @@ public class BeltItem extends Item {
         var clickedPos = context.getClickedPos();
         var hasStart = stack.has(ComponentContent.BELT_START.get())
                 && stack.has(ComponentContent.BELT_DIR.get());
-        if (!hasStart) stack.remove(ComponentContent.BELT_APPROACH.get());
-        if (!hasStart) stack.remove(ComponentContent.BELT_SUPPORT.get());
-        var clickedNode = ConveyorNodeUtil.at(context);
+        if (!hasStart) RtsBeltDrafts.clearSelection(stack);
         var origin = stack.get(ComponentContent.BELT_ORIGIN.get());
-        if (hasStart && origin != null && !origin.dimension().equals(world.dimension())) {
+        if (origin != null && !origin.dimension().equals(world.dimension())) {
             fail(player, "wrong_dimension");
             return InteractionResult.FAIL;
         }
 
-        boolean guide = hasStart && clickedNode instanceof ConveyorSupportBlockEntity && !player.isShiftKeyDown();
-        if (clickedNode != null && !guide) {
-            var port = interactionPort(context);
-            if (clickedNode instanceof ConveyorSupportBlockEntity support) {
-                if (hasStart) {
-                    var points = getStoredMidpoints(stack, world);
-                    var from = points.isEmpty() ? stack.get(ComponentContent.BELT_START.get()) : points.getLast().getA();
-                    port = supportInlet(from, clickedPos, port);
-                } else {
-                    port = support.continuation(player.isShiftKeyDown() ? context.getClickedFace() : context.getHorizontalDirection());
-                }
-            }
-            var upgradePort = clickedNode instanceof ChuteBlockEntity chute ? chute.getOwnFacing() : port;
-            if (player.isShiftKeyDown() && !(hasStart && clickedNode instanceof ConveyorSupportBlockEntity)
-                    && clickedNode.outgoingBeltTier(upgradePort) > 0) {
-                if (pureneko.conveyor_belt_plus.blocks.UpgradeInteractions.belt(world, clickedPos, upgradePort, player, stack, beltTier))
-                    return InteractionResult.SUCCESS;
-                if (clickedNode.outgoingBeltTier(upgradePort) >= beltTier)
-                    player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.upgrade_requires_higher"), true);
-                return InteractionResult.FAIL;
-            }
-            if (clickedNode instanceof ChuteBlockEntity chute) {
-                if (chute.isUsed()) {
-                    player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.chute_used"), true);
-                    return InteractionResult.FAIL;
-                }
-                if (hasStart) {
-                    return createBelt(stack.get(ComponentContent.BELT_START.get()),
-                            stack.get(ComponentContent.BELT_DIR.get()), getStoredMidpoints(stack, world),
-                            clickedPos, chute.getOwnFacing(), world, stack, player, clickedPos, clickedNode instanceof ConveyorSupportBlockEntity)
-                            ? InteractionResult.SUCCESS : InteractionResult.FAIL;
-                }
-                stack.set(ComponentContent.BELT_ORIGIN.get(), GlobalPos.of(world.dimension(), clickedPos));
-                stack.set(ComponentContent.BELT_START.get(), clickedPos);
-                stack.set(ComponentContent.BELT_DIR.get(), chute.getOwnFacing());
-                player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.started"), true);
-                return InteractionResult.SUCCESS;
-            }
-
-            if (hasStart) {
-                return createBelt(stack.get(ComponentContent.BELT_START.get()),
-                        stack.get(ComponentContent.BELT_DIR.get()), getStoredMidpoints(stack, world),
-                        clickedPos, port, world, stack, player, clickedPos, clickedNode instanceof ConveyorSupportBlockEntity)
-                        ? InteractionResult.SUCCESS : InteractionResult.FAIL;
-            }
-
-            if (!clickedNode.hasOutputPort(port) || clickedNode.isPortUsed(port)) {
-                player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.port_used"), true);
-                return InteractionResult.FAIL;
-            }
-            stack.set(ComponentContent.BELT_ORIGIN.get(), GlobalPos.of(world.dimension(), clickedPos));
-            stack.set(ComponentContent.BELT_START.get(), clickedPos);
-            stack.set(ComponentContent.BELT_DIR.get(), port);
-            if (clickedNode instanceof ConveyorSupportBlockEntity) stack.set(ComponentContent.BELT_SUPPORT.get(), true);
-            player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.started"), true);
-            return InteractionResult.SUCCESS;
-        }
-
-        if (guide) {
-            var points = new ArrayList<BlockPos>();
-            getStoredMidpoints(stack, world).stream().map(Tuple::getA).forEach(points::add);
+        var node = ConveyorNodeUtil.at(context);
+        // SolarFlare pins a machine inlet with an explicit false support flag. It
+        // handles Shift-clicks itself, but delegates plain guide clicks to us.
+        if (hasStart && Boolean.FALSE.equals(stack.get(ComponentContent.BELT_SUPPORT.get()))
+                && node instanceof ConveyorSupportBlockEntity && !player.isShiftKeyDown()) {
+            var points = new ArrayList<>(stack.getOrDefault(ComponentContent.MIDPOINTS.get(), List.of()));
             if (points.contains(clickedPos) || clickedPos.equals(stack.get(ComponentContent.BELT_START.get()))) {
-                player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.midpoint_duplicate"), true);
+                fail(player, "midpoint_duplicate");
                 return InteractionResult.FAIL;
             }
-            points.add(clickedPos);
-            if (points.size() > 64 && pureneko.conveyor_belt_plus.compat.rts.RtsCompat.active(player)) return InteractionResult.FAIL;
-            stack.set(ComponentContent.MIDPOINTS.get(), points);
+            if (points.size() >= 64 && pureneko.conveyor_belt_plus.compat.rts.RtsCompat.active(player))
+                return InteractionResult.FAIL;
+            points.add(clickedPos.immutable());
+            stack.set(ComponentContent.MIDPOINTS.get(), List.copyOf(points));
             player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.midpoint_added"), true);
             return InteractionResult.SUCCESS;
         }
+        var position = node == null ? clickedPos.relative(context.getClickedFace()) : clickedPos;
+        boolean reverse = hasStart && stack.getOrDefault(ComponentContent.BELT_REVERSE.get(), false);
+        Direction port = interactionPort(context);
+        if (node == null) {
+            port = BeltLayout.facing(world, clickedPos, context.getClickedFace(),
+                    context.getHorizontalDirection(), player.isShiftKeyDown(), !hasStart || reverse);
+            if (!world.getBlockState(position).canBeReplaced()) {
+                fail(player, "chute_position_blocked");
+                return InteractionResult.FAIL;
+            }
+        } else if (node instanceof ChuteBlockEntity chute) {
+            port = chute.getOwnFacing();
+        } else if (node instanceof ConveyorSupportBlockEntity stand && !hasStart) {
+            port = stand.continuation(player.isShiftKeyDown() ? context.getClickedFace() : context.getHorizontalDirection());
+        }
 
-        var endPos = clickedPos.offset(context.getClickedFace().getNormal());
-        var endDir = BeltLayout.facing(world, clickedPos, context.getClickedFace(),
-                context.getHorizontalDirection(), player.isShiftKeyDown(), !hasStart);
-
-        var candidateState = world.getBlockState(endPos);
-        if (!candidateState.canBeReplaced()) {
-            fail(player, "chute_position_blocked");
+        if (player.isShiftKeyDown() && node != null && !(hasStart && node instanceof ConveyorSupportBlockEntity)
+                && node.outgoingBeltTier(port) > 0) {
+            return upgrade(context, port, node.outgoingBeltTier(port));
+        }
+        if (node instanceof ChuteBlockEntity chute && chute.isUsed()) {
+            fail(player, "chute_used");
             return InteractionResult.FAIL;
         }
         if (hasStart) {
-            return createBelt(stack.get(ComponentContent.BELT_START.get()),
-                    stack.get(ComponentContent.BELT_DIR.get()), getStoredMidpoints(stack, world),
-                    endPos, endDir, world, stack, player, clickedPos, clickedNode instanceof ConveyorSupportBlockEntity)
-                    ? InteractionResult.SUCCESS : InteractionResult.FAIL;
+            var connection = BeltConnection.resolve(world, stack, clickedPos, position, port, node,
+                    getStoredMidpoints(stack, world));
+            return buildConnection(connection, world, stack, player) ? InteractionResult.SUCCESS : InteractionResult.FAIL;
         }
-
+        if (node instanceof ConveyorSupportBlockEntity stand) {
+            if (stand.carriesThroughBelt()) {
+                fail(player, "support_crossing");
+                return InteractionResult.FAIL;
+            }
+            reverse = stand.openUpstream();
+            if (reverse) port = port.getOpposite();
+        }
+        if (node != null && (node.isPortUsed(port) || !(reverse ? node.hasInputPort(port) : node.hasOutputPort(port)))) {
+            fail(player, "port_used");
+            return InteractionResult.FAIL;
+        }
         stack.set(ComponentContent.BELT_ORIGIN.get(), GlobalPos.of(world.dimension(), clickedPos));
-        stack.set(ComponentContent.BELT_START.get(), endPos);
-        stack.set(ComponentContent.BELT_DIR.get(), endDir);
-        player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.started"), true);
+        stack.set(ComponentContent.BELT_START.get(), position);
+        stack.set(ComponentContent.BELT_DIR.get(), port);
+        if (node instanceof ConveyorSupportBlockEntity) stack.set(ComponentContent.BELT_SUPPORT.get(), true);
+        if (reverse) stack.set(ComponentContent.BELT_REVERSE.get(), true);
+        player.displayClientMessage(Component.translatable(reverse
+                ? "message.conveyor_belt_plus.reverse_started" : "message.conveyor_belt_plus.started"), true);
         return InteractionResult.SUCCESS;
     }
 
@@ -230,35 +207,30 @@ public class BeltItem extends Item {
         return result;
     }
 
-    private boolean createBelt(BlockPos start, Direction startDir, List<Tuple<BlockPos, Direction>> supports,
-                               BlockPos end, Direction endDir, Level world, ItemStack beltStack,
+    /** SolarFlare 1.0.0 shadows this exact signature and supplies guides in cargo order. */
+    @SuppressWarnings("unused")
+    private boolean createBelt(BlockPos start, Direction out, List<Tuple<BlockPos, Direction>> guides,
+                               BlockPos end, Direction in, Level world, ItemStack stack,
                                Player player, BlockPos clickedEnd, boolean supportEnd) {
-        if (start == null || end == null || start.equals(end)) {
-            player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.invalid_path"), true);
-            return false;
-        }
+        if (start == null || end == null || out == null || in == null) return fail(player, "invalid_path");
+        var connection = new BeltConnection(start, out, end, in, guides, stack.get(ComponentContent.BELT_ORIGIN.get()),
+                clickedEnd, stack.getOrDefault(ComponentContent.BELT_SUPPORT.get(), false), supportEnd,
+                stack.get(ComponentContent.BELT_APPROACH.get()), false);
+        return buildConnection(connection, world, stack, player);
+    }
 
-        boolean supportStart = beltStack.has(ComponentContent.BELT_SUPPORT.get());
-        var startNode = supportStart ? ConveyorNodeUtil.support(world, start) : ConveyorNodeUtil.get(world, start);
-        if (supportStart && startNode == null) return fail(player, "invalid_path");
-        var endNode = supportEnd ? ConveyorNodeUtil.support(world, end) : ConveyorNodeUtil.get(world, end);
-        if (startNode != null && (!startNode.hasOutputPort(startDir) || startNode.isPortUsed(startDir))) {
-            player.displayClientMessage(Component.translatable("message.conveyor_belt_plus.port_used"), true);
-            return false;
-        }
-
-        if (startNode == null && !BeltLayout.replaceable(world, start)
-                || endNode == null && !BeltLayout.replaceable(world, end))
-            return fail(player, "chute_position_blocked");
+    private boolean buildConnection(BeltConnection connection, Level world, ItemStack beltStack, Player player) {
+        var start = connection.start();
+        var end = connection.end();
+        var supports = connection.guides();
         if (supports.size() != beltStack.getOrDefault(ComponentContent.MIDPOINTS.get(), List.of()).size())
             return fail(player, "invalid_path");
-
-        var layout = BeltLayout.plan(world, start, startDir, end, endDir, supports,
-                beltStack.get(ComponentContent.BELT_ORIGIN.get()), clickedEnd,
-                beltStack.get(ComponentContent.BELT_APPROACH.get()), supportStart, supportEnd);
+        var layout = connection.plan(world);
+        var error = connection.error(world, layout);
+        if (error != null) return fail(player, error);
         if (layout == null) return fail(player, "turn_too_sharp");
-        if (endNode != null && (!endNode.hasInputPort(layout.in()) || endNode.isPortUsed(layout.in())))
-            return fail(player, "port_used");
+        var startNode = connection.source(world);
+        var endNode = connection.target(world);
         if (!SplineUtil.meetsMinimumIncline(layout.path().arcPath(),
                 pureneko.conveyor_belt_plus.config.ConveyorConfig.minimumBeltAngle()))
             return fail(player, "minimum_angle");
@@ -281,11 +253,11 @@ public class BeltItem extends Item {
                 return fail(player, "need_belts", layout.units());
             if (!supplies.reserveSupports(layout.supports()))
                 return fail(player, "need_supports", layout.supports());
-            if (!placement.place(player, blocks, layout.in())) return fail(player, "build_denied");
-            startNode = supportStart ? ConveyorNodeUtil.support(world, start) : ConveyorNodeUtil.get(world, start);
-            endNode = supportEnd ? ConveyorNodeUtil.support(world, end) : ConveyorNodeUtil.get(world, end);
-            if (startNode == null || endNode == null || !endNode.hasInputPort(layout.in())
-                    || endNode.isPortUsed(layout.in()) || startNode.isPortUsed(layout.out()))
+            if (!placement.place(player, blocks, connection.reverse() ? layout.out() : layout.in()))
+                return fail(player, "build_denied");
+            startNode = connection.source(world);
+            endNode = connection.target(world);
+            if (startNode == null || endNode == null || connection.error(world, layout) != null)
                 return fail(player, "invalid_path");
             if (!chutes.consume(inventory)) return fail(player, "not_enough_chutes");
             var controls = supports.stream().map(Tuple::getA).toList();
@@ -296,12 +268,7 @@ public class BeltItem extends Item {
                 return fail(player, "turn_too_sharp");
             }
             endNode.connectIncoming(layout.in(), start);
-            beltStack.remove(ComponentContent.MIDPOINTS.get());
-            beltStack.remove(ComponentContent.BELT_APPROACH.get());
-            beltStack.remove(ComponentContent.BELT_SUPPORT.get());
-            beltStack.remove(ComponentContent.BELT_START.get());
-            beltStack.remove(ComponentContent.BELT_DIR.get());
-            beltStack.remove(ComponentContent.BELT_ORIGIN.get());
+            RtsBeltDrafts.clearSelection(beltStack);
             if (!player.isCreative()) beltStack.shrink(1);
             supplies.commit();
             placement.commit();
@@ -330,7 +297,8 @@ public class BeltItem extends Item {
         tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.belt.connect").withStyle(gray));
         tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.belt.rotate").withStyle(gray));
         if (stack.has(ComponentContent.BELT_START.get()))
-            tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.belt.start",
+            tooltip.add(Component.translatable(stack.getOrDefault(ComponentContent.BELT_REVERSE.get(), false)
+                    ? "tooltip.conveyor_belt_plus.belt.reverse_start" : "tooltip.conveyor_belt_plus.belt.start",
                     stack.get(ComponentContent.BELT_START.get()).toShortString()).withStyle(net.minecraft.ChatFormatting.YELLOW));
         if (stack.has(ComponentContent.MIDPOINTS.get()))
             tooltip.add(Component.translatable("tooltip.conveyor_belt_plus.belt.supports",

@@ -26,7 +26,11 @@ public class ComponentContent {
       () -> DataComponentType.<BlockPos>builder().persistent(BlockPos.CODEC).networkSynchronized(BlockPos.STREAM_CODEC).build());
     public static final Supplier<DataComponentType<Direction>> BELT_DIR = COMPONENTS.register("belt_start_dir",
       () -> DataComponentType.<Direction>builder().persistent(Direction.CODEC).networkSynchronized(Direction.STREAM_CODEC).build());
-    // Optional world-space inlet normal. No value means follow the default endpoint.
+    // The first selection is the receiving stand when extending a line upstream.
+    public static final Supplier<DataComponentType<Boolean>> BELT_REVERSE = COMPONENTS.register("belt_reverse",
+      () -> DataComponentType.<Boolean>builder().persistent(com.mojang.serialization.Codec.BOOL)
+        .networkSynchronized(ByteBufCodecs.BOOL).build());
+    // Wheel direction at the moving endpoint (inlet normally, outlet when extending upstream).
     public static final Supplier<DataComponentType<Direction>> BELT_APPROACH = COMPONENTS.register("belt_approach",
       () -> DataComponentType.<Direction>builder().persistent(Direction.CODEC).networkSynchronized(Direction.STREAM_CODEC).build());
     // Keep the clicked block separate from the proposed endpoint. A free stand can be

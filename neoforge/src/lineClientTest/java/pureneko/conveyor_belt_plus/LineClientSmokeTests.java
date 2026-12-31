@@ -27,6 +27,7 @@ import pureneko.conveyor_belt_plus.client.BeltPickupTarget;
 import pureneko.conveyor_belt_plus.client.renderers.BeltOutlineRenderer;
 import pureneko.conveyor_belt_plus.client.screens.SplitterScreen;
 import pureneko.conveyor_belt_plus.registry.*;
+import pureneko.conveyor_belt_plus.util.BeltLayout;
 import static net.minecraft.core.Direction.*;
 
 /** An isolated real-client fixture. Synthetic events stay inside this test client. */
@@ -165,6 +166,137 @@ public final class LineClientSmokeTests {
                 p.teleportTo(p.serverLevel(), .5, 123, 3.5, 180, 42);
             });
             advance();
+        }
+    }
+
+    // Run with -PlineClientSmoke=true -PlineSeamSmoke=true to isolate an off-centre repair.
+    private static final BlockPos SEAM_START = STAND.west(16);
+    private static final BlockPos SEAM_EXIT = STAND.east(16).south();
+    private static final BlockPos SHORT_SEAM = STAND.north(6);
+
+    private static void setupSeam(ServerPlayer player) {
+        var world = player.serverLevel();
+        world.setDayTime(6000);
+        world.setWeatherParameters(3000, 0, false, false);
+        player.setGameMode(GameType.SPECTATOR);
+        for (int x = -14; x <= 40; x++) for (int z = -18; z <= 7; z++)
+            world.setBlockAndUpdate(new BlockPos(x, 119, z), Blocks.GRASS_BLOCK.defaultBlockState());
+
+        var start = SEAM_START;
+        var originalEnd = start.east(48).south();
+        for (var pos : List.of(start, STAND, SEAM_EXIT, originalEnd))
+            world.setBlockAndUpdate(pos, BeltLayout.support(EAST));
+        var source = ConveyorNodeUtil.support(world, start);
+        var stand = ConveyorNodeUtil.support(world, STAND);
+        var exit = ConveyorNodeUtil.support(world, SEAM_EXIT);
+        var path = ChuteBlockEntity.BeltData.createAt(start, EAST, originalEnd, WEST, List.of(), false,
+                0, 0, start.getCenter(), originalEnd.getCenter());
+        double cut = path.arcPath().nearestProgress(STAND.getCenter());
+        double nextCut = path.arcPath().nearestProgress(SEAM_EXIT.getCenter());
+        check(path.arcPath().position(cut).distanceTo(STAND.getCenter()) > .15
+                && path.arcPath().position(nextCut).distanceTo(SEAM_EXIT.getCenter()) > .15, "off-centre cuts");
+        var shape = BeltShape.of(path);
+        check(source.connectPlanned(EAST, STAND, WEST, List.of(), 1,
+                new BeltMounts(1, List.of(), List.of(), List.of(), shape.slice(0, cut), BeltPaint.EMPTY)), "left span");
+        stand.connectIncoming(WEST, start);
+        check(exit.connectPlanned(EAST, originalEnd, WEST, List.of(), 1,
+                new BeltMounts(1, List.of(), List.of(), List.of(), shape.slice(nextCut, 1), BeltPaint.EMPTY)), "right span");
+        ConveyorNodeUtil.support(world, originalEnd).connectIncoming(WEST, SEAM_EXIT);
+        var plan = BeltLayout.plan(world, STAND, EAST, SEAM_EXIT, WEST, List.of(), null, null, null, true, true);
+        check(plan != null && plan.blocked() == null, "plan repair between retained spans");
+        plan.toPlace().forEach((pos, facing) -> world.setBlockAndUpdate(pos, BeltLayout.support(facing)));
+        var repair = BeltMounts.capture(world, plan.units(), List.copyOf(plan.braces().keySet()), List.of())
+                .withCuts(plan.cuts()).withShape(plan.path());
+        check(stand.connectPlanned(EAST, SEAM_EXIT, WEST, List.of(), 1, repair), "connect repair");
+        exit.connectIncoming(WEST, STAND);
+        player.teleportTo(world, 5.2, 120.53, 2.12, 157, 48);
+    }
+
+    private static ConveyorSplitterBlockEntity.Route renderedRoute(Minecraft mc, BlockPos pos) {
+        var stand = ConveyorNodeUtil.support(mc.level, pos);
+        if (stand == null) return null;
+        var routes = stand.getRoutes().iterator();
+        if (!routes.hasNext()) return null;
+        var route = routes.next();
+        return route.renderedModel == null ? null : route;
+    }
+
+    private static void checkSeam(Minecraft mc) throws java.io.IOException {
+        var before = renderedRoute(mc, SEAM_START);
+        var repair = renderedRoute(mc, STAND);
+        var after = renderedRoute(mc, SEAM_EXIT);
+        if (before == null || repair == null || after == null) return;
+        shot(mc, "15-support-seam");
+        checkEdges(SEAM_START, before, STAND, repair);
+        checkEdges(STAND, repair, SEAM_EXIT, after);
+        server(mc, LineClientSmokeTests::setupShortSeam);
+        advance();
+    }
+
+    private static void setupShortSeam(ServerPlayer player) {
+        var world = player.serverLevel();
+        var originalStart = SHORT_SEAM.west(8).north(2);
+        var end = SHORT_SEAM.east();
+        world.setBlockAndUpdate(SHORT_SEAM, BeltLayout.support(EAST));
+        world.setBlockAndUpdate(end, BeltLayout.support(EAST));
+        var path = ChuteBlockEntity.BeltData.createAt(originalStart, EAST, end, WEST, List.of(), false,
+                0, 0, originalStart.getCenter(), end.getCenter());
+        double cut = path.arcPath().nearestProgress(SHORT_SEAM.getCenter());
+        var tail = BeltShape.of(path).slice(cut, 1);
+        check(ConveyorNodeUtil.support(world, SHORT_SEAM).connectPlanned(EAST, end, WEST, List.of(), 1,
+                new BeltMounts(1, List.of(), List.of(), List.of(), tail, BeltPaint.EMPTY)), "short retained span");
+        ConveyorNodeUtil.support(world, end).connectIncoming(WEST, SHORT_SEAM);
+        player.teleportTo(world, 5.54, 120.15, -4.42, 154, 47);
+    }
+
+    private static void checkShortSeam(Minecraft mc) throws java.io.IOException {
+        var route = renderedRoute(mc, SHORT_SEAM);
+        if (route == null) return;
+        shot(mc, "16-short-seam");
+        var mesh = route.renderedModel;
+        check(route.getBeltData().totalLength() < 1 && mesh.length > 0, "short belt rendered");
+        for (int i = 0; i < mesh.length; i += 4) {
+            var top = mesh[i];
+            // This lane travels east. Both edges must advance and the width must stay north/south.
+            check(top.a().z() - top.b().z() > .65 && top.d().z() - top.c().z() > .65
+                    && top.a().x() > top.d().x() && top.b().x() > top.c().x()
+                    && top.a().y() - mesh[i + 1].d().y() > .14, "short belt twisted or collapsed at " + i);
+        }
+        var tiny = ConveyorNodeUtil.support(mc.level, SHORT_SEAM).link(EAST).mounts().shape().slice(.25, .25001);
+        var sliver = pureneko.conveyor_belt_plus.client.renderers.ChuteBeltRenderer.createSplineModel(tiny.path(), SHORT_SEAM);
+        check(sliver[0].a().z() - sliver[0].b().z() > .65 && sliver[0].a().y() - sliver[1].d().y() > .14,
+                "tiny retained mesh keeps its width and thickness");
+        server(mc, p -> {
+            p.setGameMode(GameType.SURVIVAL);
+            p.getInventory().clearContent();
+            p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.BELT.get()));
+            p.serverLevel().setBlockAndUpdate(SHORT_SEAM.west(4), BeltLayout.support(EAST));
+            p.teleportTo(p.serverLevel(), 4.5, 120, -2.5, 180, 24.5f);
+        });
+        advance();
+    }
+
+    private static void clickStand(Minecraft mc, BlockPos stand) {
+        check(mc.hitResult instanceof BlockHitResult hit && hit.getBlockPos().equals(stand)
+                && !mc.player.isShiftKeyDown() && BeltOutlineRenderer.previewValid(), "stand preview " + stand);
+        var use = NeoForge.EVENT_BUS.post(new InteractionKeyMappingTriggered(1, mc.options.keyUse, InteractionHand.MAIN_HAND));
+        check(!use.isCanceled(), "aiming at a stand must not insert the belt as cargo");
+        mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, (BlockHitResult) mc.hitResult);
+    }
+
+    private static void checkEdges(BlockPos start, ConveyorSplitterBlockEntity.Route before,
+                                   BlockPos joint, ConveyorSplitterBlockEntity.Route after) {
+        // Each unpainted section emits top, bottom, and two skirts. Compare both edges in world space.
+        var last = before.renderedModel[before.renderedModel.length - 4];
+        var first = after.renderedModel[0];
+        var incoming = List.of(last.a(), last.b());
+        var outgoing = List.of(first.d(), first.c());
+        for (int i = 0; i < 2; i++) {
+            var a = incoming.get(i);
+            var b = outgoing.get(i);
+            var left = Vec3.atLowerCornerOf(start).add(a.x(), a.y(), a.z());
+            var right = Vec3.atLowerCornerOf(joint).add(b.x(), b.y(), b.z());
+            check(left.distanceTo(right) < 1e-5, "support seam edge " + i + ": " + left + " vs " + right);
         }
     }
 
@@ -336,6 +468,13 @@ public final class LineClientSmokeTests {
                 mc.createWorldOpenFlows().openWorld("LineSmoke", () -> mc.setScreen(new TitleScreen()));
                 advance();
             } else if (phase == 1 && mc.player != null && mc.level != null && mc.screen == null) {
+                if (Boolean.getBoolean("conveyor.seamFixture")) {
+                    mc.options.hideGui = true;
+                    server(mc, LineClientSmokeTests::setupSeam);
+                    phase = 70;
+                    ticks = 0;
+                    return;
+                }
                 if (Boolean.getBoolean("conveyor.paintFixture")) {
                     server(mc, LineClientSmokeTests::setupPaint);
                     phase = 60;
@@ -350,6 +489,73 @@ public final class LineClientSmokeTests {
                 }
                 server(mc, LineClientSmokeTests::setup);
                 advance();
+            } else if (phase == 70 && ready && ticks > 70 && mc.screen == null) {
+                checkSeam(mc);
+            } else if (phase == 71 && ready && ticks > 30 && mc.screen == null) {
+                checkShortSeam(mc);
+            } else if (phase == 72 && ready && ticks > 32 && mc.screen == null) {
+                clickStand(mc, SHORT_SEAM);
+                advance();
+            } else if (phase == 73 && ticks > 12 && mc.player.getMainHandItem().has(ComponentContent.BELT_REVERSE.get())) {
+                server(mc, p -> p.teleportTo(p.serverLevel(), .5, 120, -2.5, 180, 24.5f));
+                advance();
+            } else if (phase == 74 && ready && ticks > 25) {
+                check(BeltOutlineRenderer.previewValid(), "upstream placement preview");
+                scroll(mc, 1, SOUTH);
+                scroll(mc, -1, EAST);
+                advance();
+            } else if (phase == 75 && ticks > 15) {
+                shot(mc, "17-upstream-preview");
+                clickStand(mc, SHORT_SEAM.west(4));
+                advance();
+            } else if (phase == 76 && ticks > 20 && mc.player.getMainHandItem().isEmpty()) {
+                var source = SHORT_SEAM.west(4);
+                var upstream = renderedRoute(mc, source);
+                var original = renderedRoute(mc, SHORT_SEAM);
+                if (upstream == null || original == null) return;
+                checkEdges(source, upstream, SHORT_SEAM, original);
+                check(source.equals(ConveyorNodeUtil.support(mc.level, SHORT_SEAM).inputs().get(WEST)),
+                        "ordinary right-click completed an upstream extension");
+                server(mc, p -> p.teleportTo(p.serverLevel(), 3, 120, -1.5, 180, 17));
+                advance();
+            } else if (phase == 77 && ready && ticks > 25) {
+                shot(mc, "18-upstream-connected");
+                // The other end has only an incoming belt. Select an empty stand first,
+                // then aim back at the tail, as when replacing the final span.
+                mc.options.hideGui = false;
+                server(mc, p -> {
+                    p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ItemContent.BELT.get()));
+                    p.serverLevel().setBlockAndUpdate(SHORT_SEAM.east(5), BeltLayout.support(EAST));
+                    p.teleportTo(p.serverLevel(), 9.5, 120, -2.5, 180, 24.5f);
+                });
+                advance();
+            } else if (phase == 78 && ready && ticks > 25 && !mc.player.getMainHandItem().isEmpty()) {
+                clickStand(mc, SHORT_SEAM.east(5));
+                advance();
+            } else if (phase == 79 && ticks > 12 && SHORT_SEAM.east(5).equals(
+                    mc.player.getMainHandItem().get(ComponentContent.BELT_START.get()))) {
+                server(mc, p -> p.teleportTo(p.serverLevel(), 5.5, 120, -2.5, 180, 24.5f));
+                advance();
+            } else if (phase == 80 && ready && ticks > 32) {
+                shot(mc, "19-tail-preview");
+                clickStand(mc, SHORT_SEAM.east());
+                advance();
+            } else if (phase == 81 && ticks > 20 && mc.player.getMainHandItem().isEmpty()) {
+                var tail = SHORT_SEAM.east();
+                var previous = renderedRoute(mc, SHORT_SEAM);
+                var added = renderedRoute(mc, tail);
+                if (previous == null || added == null) return;
+                checkEdges(SHORT_SEAM, previous, tail, added);
+                check(tail.equals(ConveyorNodeUtil.support(mc.level, SHORT_SEAM.east(5)).inputs().get(WEST)),
+                        "loose-first placement continues from the old tail");
+                server(mc, p -> p.teleportTo(p.serverLevel(), 5, 120, -1.5, 180, 17));
+                advance();
+            } else if (phase == 82 && ready && ticks > 25) {
+                shot(mc, "20-tail-connected");
+                Files.writeString(mc.gameDirectory.toPath().resolve("line-smoke-success.txt"),
+                        "Off-centre repair, short belt mesh, upstream extension and loose-first tail repair passed");
+                advance();
+                mc.stop();
             } else if (phase >= 60 && phase <= 62) {
                 paintTick(mc);
             } else if (phase == 2 && ready && ticks > 70 && mc.screen == null
